@@ -14,7 +14,9 @@ const ACCOUNTS = {
   VERIFIER: 'verifier@college.test',
   SUBJECT_HEAD: 'subjecthead@college.test',
   DEPARTMENT_HEAD: 'depthead@college.test',
-  STUDENT: 'student1@college.test'
+  STUDENT: 'student1@college.test',
+  SUPER_ADMIN: 'superadmin@college.test',
+  DEAN: 'dean@college.test'
 };
 
 for (const [role, email] of Object.entries(ACCOUNTS)) {

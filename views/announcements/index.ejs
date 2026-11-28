@@ -3,7 +3,7 @@
   <div><h1 class="h3 mb-1">Announcements</h1></div>
 </div>
 
-<% if (['CONTROLLER','FACULTY','ADMIN','SUBJECT_HEAD','DEPARTMENT_HEAD'].includes(currentUser.role)) { %>
+<% if (['CONTROLLER','FACULTY','ADMIN','SUPER_ADMIN','SUBJECT_HEAD','DEPARTMENT_HEAD'].includes(currentUser.role)) { %>
 <div class="card mb-4">
   <div class="card-header fw-semibold">Post an announcement</div>
   <div class="card-body">

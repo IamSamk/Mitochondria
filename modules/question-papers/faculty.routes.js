@@ -146,13 +146,16 @@ router.get('/:paperId', asyncHandler(async (req, res) => {
     collab.accessSummary(req.params.paperId)
   ]);
   const latest = detail.latest;
+  // Only the teacher who created the paper may change it; others on the course get a read-only view.
+  const isOwner = Number(detail.paper.created_by) === Number(req.session.user.id);
   res.render('faculty/paper-detail', {
     ...detail,
     ...access,
     comments,
-    canEdit: latest && latest.status === 'DRAFT',
-    canRevise: latest && latest.status === 'REJECTED',
-    canFinalize: latest && latest.status === 'APPROVED' && !latest.is_finalized,
+    isOwner,
+    canEdit: isOwner && latest && latest.status === 'DRAFT',
+    canRevise: isOwner && latest && latest.status === 'REJECTED',
+    canFinalize: isOwner && latest && latest.status === 'APPROVED' && !latest.is_finalized,
     title: `Set ${detail.paper.set_code} — ${detail.paper.exam_name}`
   });
 }));

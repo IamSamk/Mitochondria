@@ -8,12 +8,17 @@ Modular monolith: Node.js + Express 5, EJS, Bootstrap 5, **PostgreSQL**, **pnpm*
 ## What is implemented
 Every sidebar page is a real, database-backed workflow (no mock screens):
 
+- **Super Admin** — complete system access: everything an Admin can do, plus creating Admin / Super Admin accounts and assigning admin sub-roles (`/admin/users/sub-roles`), and veto over any question paper.
+- **Admin (with sub-roles)** — each Admin account carries one sub-role that decides what it can do: *General* (users, students, academics, audit, QP tracking), *User & Student Manager*, *Academic Records Manager*, *Examination Operations* (QP tracking + administrative veto) or *Compliance Auditor (IQAC)* (read-only audit + QP reports). Permissions live in `config/permissions.js`.
+- **Question paper allocation workflow** (`/qp`) — the HOD allocates each paper to a setter and a different reviewer. Title + code + semester + academic year identify the paper, and a unique QP ID (e.g. `QP-2026-27-S3-CS101-ESE-0007`) is shared with both. Setter drafts → submits (editing locks) → reviewer approves, requests modifications or rejects with mandatory comments (editing unlocks) → setter resubmits → reviewer approves → forwarded → **HOD → COE → Dean**. HOD/COE/Dean can approve, return for revision or reject; COE and permitted admins hold veto. Every decision is recorded, every submission is snapshotted, and each step notifies whoever must act next. `/qp/tracking` shows live status counts, pending approvals per hierarchy level, department-wise IQAC summary and a CSV export.
+- **HOD (Head of Department)** — allocates/reassigns papers within the department, approves papers at the HOD stage, plus department supervision of papers, marksheets, seating and invigilation.
+- **COE (Controller of Examinations)** — examination-level QP approval and veto, plus the controller duties below.
+- **Dean** — final approval authority for question papers; institution-wide tracking and reports.
 - **Admin** — user accounts and roles, student registry (add/edit/deactivate records used by script uploads), departments, courses, faculty-course assignments, filterable audit log.
 - **Controller** — create/edit examinations and advance their lifecycle; monitor approved papers and release them for printing; upload answer-script PDFs with page-count validation, hold/verify/reallocate them; finalize verified marks; view results and export CSV.
 - **Faculty** — question bank and contributed question pool with review/scoring, multi-set paper builder with repeatable draft saves, mark-total validation, PDF generation on submission, teacher finalization after approval, revisions after rejection, direct marksheet entry/CSV import with later edits, one-click seating and invigilation generation with row-level editing and template-based optimal placement, exam timetable conflict solver, announcements, per-question evaluation of allocated scripts with drafts and correction cycles.
 - **Reviewer** — head-approved paper queue, paper detail, approve/reject with comments, PDF download.
 - **Subject Head** — supervise department papers, approve submissions into the reviewer queue, veto a paper at any pre-release stage (clearing teacher finalization), discuss papers and individual questions in comments, read department marksheets and logistics plans.
-- **Department Head** — read-only supervision of the whole department: papers, marksheets, seating and invigilation, plus the same comment and veto rights.
 - **Printing Coordinator** — released-paper queue and PDF downloads only.
 - **Marks Verifier** — submitted-marks queue, verify or send back with a reason, download scripts, read finalized results.
 - **Student** — login with default password, dashboard, upcoming exams, published results, seat assignment, notifications, announcements, revaluation applications.
@@ -75,8 +80,14 @@ If a variable is missing, the site shows a "Server is not configured yet" page i
 ## Demo accounts (synthetic; password `Demo@12345`)
 | Role | Email |
 |---|---|
-| Admin | admin@college.test |
-| Controller | controller@college.test |
+| Super Admin | superadmin@college.test |
+| Admin (General) | admin@college.test |
+| Admin (User & Student Manager) | useradmin@college.test |
+| Admin (Academic Records Manager) | academicadmin@college.test |
+| Admin (Examination Operations) | examadmin@college.test |
+| Admin (Compliance Auditor / IQAC) | auditor@college.test |
+| Dean | dean@college.test |
+| COE (Controller of Examinations) | controller@college.test |
 | Faculty (CS101) | faculty1@college.test |
 | Faculty (CS102) | faculty2@college.test |
 | Faculty (CS201, CS202) | faculty3@college.test |
@@ -87,7 +98,7 @@ If a variable is missing, the site shows a "Server is not configured yet" page i
 | Printing Coordinator | printing@college.test |
 | Marks Verifier | verifier@college.test |
 | Subject Head (CSE / ECE) | subjecthead@college.test / subjecthead.ece@college.test |
-| Department Head (CSE / ECE) | depthead@college.test / depthead.ece@college.test |
+| HOD (CSE / ECE) | depthead@college.test / depthead.ece@college.test |
 | Students (CSE) | student1@college.test ... student5@college.test |
 | Student (ECE) | student.ece@college.test |
 | Deactivated faculty (login refused) | former.faculty@college.test |
@@ -111,6 +122,7 @@ The production Supabase database already has this data loaded.
 | CS102 End Semester, ME101 Quiz 1, Midterm Examination - Data Structures (Mar 2027) | Planned | Timetable slots; the March exam has 6 ready 10/5-mark questions in the bank for a 50-mark paper. |
 | EC101 Signals and Systems - Midterm 2026 | Marks finalized | ECE marksheet: visible to ECE heads, not CSE heads. |
 | CS101 Data Structures - Internal Assessment 1 | Closed | Read-only historical exam with marks. |
+| QP allocation workflow (14 papers, AY 2026-27) | Every status | One CSE paper in each of Assigned, In Progress, Submitted for Review, Revision Required, Resubmitted, Reviewer Approved, Pending HOD/COE/Dean, Approved and Rejected (COE veto); ECE has an overdue paper and one pending COE. Log in as depthead, faculty1-4, reviewer, controller or dean and open **QP Assignments / Approvals**. |
 
 ## Conventions (shared contracts)
 - **DB**: snake_case plural tables, `bigint` identity PKs, `timestamptz` (UTC), status via `CHECK`. Schema changes only via new numbered files in `database/migrations/` (never edit an applied one).

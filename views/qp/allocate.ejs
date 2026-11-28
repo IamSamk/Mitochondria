@@ -1,0 +1,64 @@
+<%- include('../partials/header') %>
+<nav aria-label="breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="/qp">Question papers</a></li><li class="breadcrumb-item active">Allocate</li></ol></nav>
+<h1 class="h3 mb-1">Allocate a question paper</h1>
+<p class="text-muted">Title, code, semester and academic year together identify the paper. A unique QP ID is generated and shared with the setter and the reviewer.</p>
+<div class="card" style="max-width: 860px">
+  <div class="card-body">
+    <form method="post" action="/qp/allocate">
+      <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+      <div class="row g-3">
+        <div class="col-md-8">
+          <label class="form-label" for="title">Question paper title</label>
+          <input class="form-control" id="title" name="title" value="<%= form.title || '' %>" required minlength="3" maxlength="200" placeholder="e.g. Data Structures — End Semester Examination">
+        </div>
+        <div class="col-md-4">
+          <label class="form-label" for="qpCode">Question paper code</label>
+          <input class="form-control text-uppercase" id="qpCode" name="qpCode" value="<%= form.qpCode || '' %>" required maxlength="30" placeholder="e.g. CS101-ESE">
+        </div>
+        <div class="col-md-3">
+          <label class="form-label" for="semester">Semester</label>
+          <input class="form-control" id="semester" name="semester" type="number" min="1" max="12" value="<%= form.semester || '' %>" required>
+        </div>
+        <div class="col-md-3">
+          <label class="form-label" for="academicYear">Academic year</label>
+          <input class="form-control" id="academicYear" name="academicYear" value="<%= form.academicYear || '' %>" required placeholder="2026-27">
+        </div>
+        <div class="col-md-3">
+          <label class="form-label" for="courseId">Course <span class="text-muted">(optional)</span></label>
+          <select class="form-select" id="courseId" name="courseId">
+            <option value="">—</option>
+            <% courses.forEach(function (c) { %><option value="<%= c.id %>" <%= String(form.courseId) === String(c.id) ? 'selected' : '' %>><%= c.code %> — <%= c.title %></option><% }); %>
+          </select>
+        </div>
+        <div class="col-md-3">
+          <label class="form-label" for="dueDate">Setter due date <span class="text-muted">(optional)</span></label>
+          <input class="form-control" id="dueDate" name="dueDate" type="date" value="<%= form.dueDate || '' %>">
+        </div>
+        <div class="col-md-6">
+          <label class="form-label" for="setterId">Setter (faculty of your department)</label>
+          <select class="form-select" id="setterId" name="setterId" required>
+            <option value="">Select setter</option>
+            <% setters.forEach(function (u) { %><option value="<%= u.id %>" <%= String(form.setterId) === String(u.id) ? 'selected' : '' %>><%= u.full_name %> (<%= u.email %>)</option><% }); %>
+          </select>
+        </div>
+        <div class="col-md-6">
+          <label class="form-label" for="reviewerId">Reviewer</label>
+          <select class="form-select" id="reviewerId" name="reviewerId" required>
+            <option value="">Select reviewer</option>
+            <% reviewers.forEach(function (u) { %><option value="<%= u.id %>" <%= String(form.reviewerId) === String(u.id) ? 'selected' : '' %>><%= u.full_name %> — <%= roleLabel(u.role) %><%= u.department_code ? ', ' + u.department_code : '' %></option><% }); %>
+          </select>
+          <div class="form-text">Must be a different person from the setter.</div>
+        </div>
+        <div class="col-12">
+          <label class="form-label" for="note">Note to setter <span class="text-muted">(optional)</span></label>
+          <textarea class="form-control" id="note" name="note" rows="2" maxlength="2000"><%= form.note || '' %></textarea>
+        </div>
+      </div>
+      <div class="mt-4 d-flex gap-2">
+        <button class="btn btn-primary" type="submit">Allocate &amp; notify</button>
+        <a class="btn btn-outline-secondary" href="/qp">Cancel</a>
+      </div>
+    </form>
+  </div>
+</div>
+<%- include('../partials/footer') %>

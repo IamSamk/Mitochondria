@@ -1,6 +1,7 @@
 <%- include('../partials/header') %>
 <nav aria-label="breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="/faculty/papers">Question Papers</a></li><li class="breadcrumb-item active"><%= paper.exam_name %> — Set <%= paper.set_code %></li></ol></nav>
 
+<% if (!isOwner) { %><div class="alert alert-info">You can view this paper because you teach the course. Only the teacher who created it can edit, revise or finalize it.</div><% } %>
 <div class="d-flex justify-content-between align-items-start mb-3">
   <div>
     <h1 class="h3 mb-1"><%= paper.exam_name %> — Set <%= paper.set_code %></h1>
