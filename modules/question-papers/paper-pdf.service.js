@@ -2,6 +2,11 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const PDFDocument = require('pdfkit');
+// pdfkit loads its built-in fonts through '#standard-fonts/...' subpath imports, which Vercel's
+// file tracer does not follow, so the font files were missing from the deployed function and every
+// paper download failed. Requiring the fonts this file uses by name makes the tracer bundle them.
+require('pdfkit/standard-fonts/Helvetica');
+require('pdfkit/standard-fonts/HelveticaBold');
 const { storageRoot, questionPaperDir, sha256File } = require('../../config/upload');
 
 function fmtDate(value) {
