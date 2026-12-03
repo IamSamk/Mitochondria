@@ -10,6 +10,12 @@
   <div class="d-flex gap-2">
     <a class="btn btn-outline-secondary" href="/faculty/papers">Back</a>
     <% if (canEdit) { %><a class="btn btn-primary" href="/faculty/papers/versions/<%= latest.id %>/builder">Edit draft</a><% } %>
+    <% if (canEdit && Number(latest.question_count) > 0 && Math.abs(Number(latest.total_marks) - Number(paper.max_marks)) < 0.005) { %>
+      <form method="post" action="/faculty/papers/versions/<%= latest.id %>/submit">
+        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+        <button class="btn btn-success" type="submit">Submit for head approval</button>
+      </form>
+    <% } %>
     <% if (canFinalize) { %>
       <form method="post" action="/faculty/papers/versions/<%= latest.id %>/finalize">
         <input type="hidden" name="_csrf" value="<%= csrfToken %>">
@@ -45,7 +51,11 @@
       </div>
 
       <% if (latest.status === 'DRAFT') { %>
-        <div class="alert alert-info mb-0">This draft is still editable. Add questions and submit it for review when the total matches <%= Number(paper.max_marks) %> marks.</div>
+        <% if (Number(latest.question_count) > 0 && Math.abs(Number(latest.total_marks) - Number(paper.max_marks)) < 0.005) { %>
+          <div class="alert alert-success mb-0">The total matches <%= Number(paper.max_marks) %> marks. <% if (canEdit) { %>Use <strong>Submit for head approval</strong> above to send it for review.<% } %></div>
+        <% } else { %>
+          <div class="alert alert-info mb-0">This draft is still editable. Add questions in <strong>Edit draft</strong> and submit it for review when the total matches <%= Number(paper.max_marks) %> marks.</div>
+        <% } %>
       <% } else if (latest.status === 'REJECTED') { %>
         <div class="alert alert-danger mb-0">This version was rejected. Review the reviewer comments below, then start a new version.</div>
       <% } else if (latest.status === 'APPROVED') { %>
