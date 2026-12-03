@@ -13,6 +13,9 @@ const LOGIN_RATE_LIMIT_MAX = process.env.NODE_ENV === 'test' ? 1000 : 10;
 const loginLimiter = rateLimit({
   windowMs: LOGIN_RATE_LIMIT_WINDOW_MS,
   limit: LOGIN_RATE_LIMIT_MAX,
+  // Only failed attempts count (successful logins redirect with 302), so password guessing is
+  // still throttled but switching between accounts, e.g. during a demo, is not.
+  skipSuccessfulRequests: true,
   standardHeaders: true,
   legacyHeaders: false,
   handler: (req, res) => res.status(429).render('auth/login', { error: 'Too many login attempts. Try again later.' })
