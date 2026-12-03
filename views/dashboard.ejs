@@ -2,9 +2,10 @@
 <div class="d-flex justify-content-between align-items-start mb-4">
   <div>
     <h1 class="h3 mb-1">Welcome, <%= currentUser.fullName %></h1>
-    <p class="text-muted mb-0">Signed in as <span class="badge text-bg-secondary"><%= currentUser.role %></span></p>
+    <p class="text-muted mb-0">Signed in as <span class="badge text-bg-secondary"><%= currentUser.role %></span> <span class="text-muted">(<%= roleLabel(currentUser.role) %>)</span></p>
   </div>
 </div>
+<% if (typeof notice !== 'undefined' && notice) { %><div class="alert alert-light border"><%= notice %></div><% } %>
 
 <% if (cards && cards.length) { %>
 <div class="row g-3 mb-4">

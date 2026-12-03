@@ -48,7 +48,7 @@
           <td>
             <% if (p.version_status) { %>
               <% const tone = { DRAFT: 'secondary', SUBMITTED: 'info', UNDER_REVIEW: 'info', REJECTED: 'danger', APPROVED: 'success', RELEASED_FOR_PRINTING: 'primary' }[p.version_status] || 'secondary'; %>
-              <span class="badge text-bg-<%= tone %>"><%= p.version_status.replaceAll('_', ' ') %></span>
+              <span class="badge text-bg-<%= tone %>"><%= p.version_status ? p.version_status.replaceAll('_', ' ') : 'NO VERSION' %></span>
             <% } else { %><span class="text-muted">No version</span><% } %>
           </td>
           <td><%= p.total_marks !== null && p.total_marks !== undefined ? Number(p.total_marks) : '—' %> / <%= Number(p.max_marks) %></td>

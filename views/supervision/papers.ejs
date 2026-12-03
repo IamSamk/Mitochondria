@@ -20,7 +20,7 @@
           <td><%= p.teacher_name %></td>
           <td>
             <% const tone = { DRAFT: 'secondary', SUBMITTED: 'warning', UNDER_REVIEW: 'info', REJECTED: 'danger', APPROVED: 'success', RELEASED_FOR_PRINTING: 'primary' }[p.version_status] || 'secondary'; %>
-            <span class="badge text-bg-<%= tone %>"><%= p.version_status.replaceAll('_', ' ') %></span>
+            <span class="badge text-bg-<%= tone %>"><%= p.version_status ? p.version_status.replaceAll('_', ' ') : 'NO VERSION' %></span>
             <% if (p.is_finalized) { %><span class="badge text-bg-success">finalized</span><% } %>
           </td>
           <td><%= Number(p.total_marks) %> / <%= Number(p.max_marks) %></td>

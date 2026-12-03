@@ -511,7 +511,105 @@ async function seedDemo({ log = console.log } = {}) {
   return counts;
 }
 
-module.exports = { seedDemo, MARKER_EXAM };
+/**
+ * Question paper allocation workflow: one paper in every status, driven through the real routes
+ * (HOD allocates -> setter -> reviewer -> HOD -> COE -> Dean). Idempotent via its own marker.
+ */
+const QP_MARKER = 'Data Structures - End Semester Examination';
+async function seedQpWorkflow({ log = console.log } = {}) {
+  if (await one('SELECT id FROM qp_allocations WHERE title=$1', [QP_MARKER])) {
+    log('[demo] QP workflow scenarios already present; skipping.');
+    return;
+  }
+  request = request || require('supertest');
+  app = app || require('../app');
+  log('[demo] QP allocation workflow (one paper per status)');
+  const who = {};
+  for (const e of ['depthead@college.test', 'depthead.ece@college.test', 'faculty1@college.test', 'faculty2@college.test',
+    'faculty3@college.test', 'faculty4@college.test', 'faculty5@college.test', 'reviewer@college.test',
+    'controller@college.test', 'dean@college.test', 'examadmin@college.test']) who[e] = await as(e);
+  const hod = who['depthead@college.test'];
+  const coe = who['controller@college.test'];
+  const dean = who['dean@college.test'];
+  const AY = '2026-27';
+  const day = (d) => new Date(Date.now() + d * 86400000).toISOString().slice(0, 10);
+  const paper = (title) => `Instructions: answer all questions.\n\nSection A (2 x 5 = 10)\n1. ${title}: define the core concepts.\n2. Give two examples.\n\nSection B (2 x 10 = 20)\n3. Explain with a diagram.\n4. Solve the given problem.`;
+
+  async function allocate(h, title, code, semester, setter, reviewer, course, dueIn = 21) {
+    const res = await h.agent.post('/qp/allocate').type('form').send({
+      _csrf: h.csrf, title, qpCode: code, semester, academicYear: AY,
+      setterId: await userId(setter), reviewerId: await userId(reviewer),
+      courseId: course ? await courseId(course) : '', dueDate: day(dueIn)
+    });
+    if (res.status !== 302) throw new Error(`QP allocation failed for ${title}: ${res.status}`);
+    return idFrom(res.headers.location, /\/qp\/(\d+)$/);
+  }
+  const act = (actor, id, step, data = {}) => post(actor, `/qp/${id}/${step}`, data);
+  const submit = (setter, id, title, extra = '') => act(who[setter], id, 'submit', { content: paper(title) + extra, totalMarks: 30, durationMinutes: 90 });
+  const toReviewerApproved = async (id, setter, reviewer, title) => {
+    await submit(setter, id, title);
+    await act(who[reviewer], id, 'review', { decision: 'APPROVE', comments: 'Well balanced; approved.' });
+  };
+
+  // CSE papers, allocated by the CSE HOD.
+  await allocate(hod, 'Operating Systems - Internal Assessment 2', 'CS201-IA2', 5, 'faculty3@college.test', 'faculty4@college.test', 'CS201');
+  const inProgress = await allocate(hod, 'Computer Networks - Mid Semester', 'CS202-MSE', 5, 'faculty3@college.test', 'faculty1@college.test', 'CS202');
+  await act(who['faculty3@college.test'], inProgress, 'save', { content: 'Q1. Explain the OSI model. (10)', totalMarks: 30 });
+
+  const submitted = await allocate(hod, 'Database Systems - Quiz 1', 'CS102-Q1', 3, 'faculty2@college.test', 'faculty1@college.test', 'CS102');
+  await submit('faculty2@college.test', submitted, 'Database Systems');
+
+  const revision = await allocate(hod, 'Database Systems - End Semester Examination', 'CS102-ESE', 3, 'faculty2@college.test', 'reviewer@college.test', 'CS102');
+  await submit('faculty2@college.test', revision, 'Normalization');
+  await act(who['reviewer@college.test'], revision, 'review', { decision: 'CHANGES', comments: 'Q3 repeats last year. Add a question on transactions and rebalance Section B marks.' });
+
+  const resubmitted = await allocate(hod, 'Data Structures - Quiz 2', 'CS101-Q2', 3, 'faculty4@college.test', 'faculty1@college.test', 'CS101');
+  await submit('faculty4@college.test', resubmitted, 'Trees');
+  await act(who['faculty1@college.test'], resubmitted, 'review', { decision: 'CHANGES', comments: 'Specify marks for each sub-question.' });
+  await submit('faculty4@college.test', resubmitted, 'Trees', '\n(Marks now shown per sub-question.)');
+
+  const revApproved = await allocate(hod, 'Data Structures - Internal Assessment 2', 'CS101-IA2', 3, 'faculty1@college.test', 'reviewer@college.test', 'CS101');
+  await toReviewerApproved(revApproved, 'faculty1@college.test', 'reviewer@college.test', 'Linked lists');
+
+  const pendingHod = await allocate(hod, 'Operating Systems - Mid Semester', 'CS201-MSE', 5, 'faculty3@college.test', 'reviewer@college.test', 'CS201');
+  await toReviewerApproved(pendingHod, 'faculty3@college.test', 'reviewer@college.test', 'Scheduling');
+  await act(who['faculty3@college.test'], pendingHod, 'forward');
+
+  const pendingCoe = await allocate(hod, 'Computer Networks - End Semester Examination', 'CS202-ESE', 5, 'faculty3@college.test', 'faculty2@college.test', 'CS202');
+  await toReviewerApproved(pendingCoe, 'faculty3@college.test', 'faculty2@college.test', 'Routing');
+  await act(who['faculty3@college.test'], pendingCoe, 'forward');
+  await act(hod, pendingCoe, 'hod', { decision: 'APPROVE', comments: 'Covers the syllabus.' });
+
+  const pendingDean = await allocate(hod, 'Operating Systems - End Semester Examination', 'CS201-ESE', 5, 'faculty3@college.test', 'faculty4@college.test', 'CS201');
+  await toReviewerApproved(pendingDean, 'faculty3@college.test', 'faculty4@college.test', 'Memory management');
+  await act(hod, pendingDean, 'forward');
+  await act(hod, pendingDean, 'hod', { decision: 'APPROVE' });
+  await act(coe, pendingDean, 'coe', { decision: 'APPROVE', comments: 'Verified against the exam schedule.' });
+
+  const approved = await allocate(hod, QP_MARKER, 'CS101-ESE', 3, 'faculty1@college.test', 'faculty2@college.test', 'CS101');
+  await toReviewerApproved(approved, 'faculty1@college.test', 'faculty2@college.test', 'Data structures');
+  await act(who['faculty1@college.test'], approved, 'forward');
+  await act(hod, approved, 'hod', { decision: 'APPROVE' });
+  await act(coe, approved, 'coe', { decision: 'APPROVE' });
+  await act(dean, approved, 'dean', { decision: 'APPROVE', comments: 'Final approval granted.' });
+
+  const vetoed = await allocate(hod, 'Data Structures - Supplementary Examination', 'CS101-SUP', 3, 'faculty4@college.test', 'reviewer@college.test', 'CS101');
+  await submit('faculty4@college.test', vetoed, 'Sorting');
+  await act(coe, vetoed, 'veto', { reason: 'Supplementary examination withdrawn from the schedule.' });
+
+  // ECE papers: one overdue, one with the COE.
+  const ece = who['depthead.ece@college.test'];
+  await allocate(ece, 'Digital Electronics - Internal Assessment 1', 'EC102-IA1', 3, 'faculty5@college.test', 'reviewer@college.test', 'EC102', -3);
+  const ecePending = await allocate(ece, 'Signals and Systems - End Semester Examination', 'EC101-ESE', 3, 'faculty5@college.test', 'faculty2@college.test', 'EC101');
+  await toReviewerApproved(ecePending, 'faculty5@college.test', 'faculty2@college.test', 'Fourier transform');
+  await act(who['faculty5@college.test'], ecePending, 'forward');
+  await act(ece, ecePending, 'hod', { decision: 'APPROVE' });
+
+  const { rows } = await query('SELECT status, count(*)::int AS n FROM qp_allocations GROUP BY status ORDER BY status');
+  log(`[demo] QP statuses: ${rows.map((r) => `${r.status}=${r.n}`).join(', ')}`);
+}
+
+module.exports = { seedDemo, seedQpWorkflow, MARKER_EXAM };
 
 async function main(log) {
   if (!isConfigured) throw new Error('DATABASE_URL is not set. Add it to .env or the environment, then re-run.');
@@ -520,6 +618,7 @@ async function main(log) {
   await require('./seed').seed({ demo: true });
   log('[demo] Roles + base demo data seeded');
   await seedDemo({ log });
+  await seedQpWorkflow({ log });
   log(`[demo] Demo password for all accounts: ${PASSWORD}`);
 }
 

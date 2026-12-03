@@ -1,0 +1,92 @@
+<%- include('../partials/header') %>
+<% const qs = new URLSearchParams(Object.entries(filters).filter(function (e) { return e[1]; })).toString(); %>
+<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+  <div>
+    <h1 class="h3 mb-1">Question Paper Tracking &amp; Reports</h1>
+    <p class="text-muted mb-0">Live status of every question paper and IQAC-style statistics<%= currentUser.role === 'DEPARTMENT_HEAD' ? ' for your department' : '' %>.</p>
+  </div>
+  <div class="d-flex gap-2">
+    <% if (canExport) { %><a class="btn btn-outline-secondary" href="/qp/tracking/report.csv<%= qs ? '?' + qs : '' %>">Export CSV report</a><% } %>
+    <% if (canRemind) { %>
+      <form method="post" action="/qp/tracking/remind" class="m-0"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><button class="btn btn-outline-warning" type="submit">Send pending reminders</button></form>
+    <% } %>
+  </div>
+</div>
+
+<%- include('_filters', { action: '/qp/tracking', filters, departments }) %>
+
+<div class="row g-3 mb-4">
+  <% [
+    ['Total assigned', stats.summary.total],
+    ['Total submitted', stats.summary.submitted],
+    ['Pending review', stats.summary.pendingReview],
+    ['Requiring modifications', stats.summary.revisionRequired],
+    ['Approved', stats.summary.approved],
+    ['Rejected', stats.summary.rejected],
+    ['Overdue (setter)', stats.summary.overdue]
+  ].forEach(function (c) { %>
+    <div class="col-6 col-md-4 col-xl"><div class="card h-100"><div class="card-body"><div class="text-muted small"><%= c[0] %></div><div class="display-6"><%= c[1] %></div></div></div></div>
+  <% }); %>
+</div>
+
+<div class="row g-4 mb-4">
+  <div class="col-lg-6">
+    <div class="card h-100">
+      <div class="card-header fw-semibold">Status of every paper</div>
+      <table class="table table-sm align-middle mb-0">
+        <thead><tr><th>Status</th><th class="text-end">Papers</th></tr></thead>
+        <tbody>
+        <% statuses.forEach(function (s) { %>
+          <tr><td><span class="badge text-bg-<%= tones[s] %>"><%= labels[s] %></span></td><td class="text-end"><a href="/qp/tracking?<%= new URLSearchParams(Object.assign({}, Object.fromEntries(Object.entries(filters).filter(function (e) { return e[1]; })), { status: s })).toString() %>"><%= stats.statusCounts[s] %></a></td></tr>
+        <% }); %>
+        </tbody>
+      </table>
+    </div>
+  </div>
+  <div class="col-lg-6">
+    <div class="card mb-4">
+      <div class="card-header fw-semibold">Pending at each hierarchy level</div>
+      <table class="table table-sm mb-0">
+        <thead><tr><th>Level</th><th class="text-end">Pending</th></tr></thead>
+        <tbody><% Object.entries(stats.pendingByLevel).forEach(function (e) { %><tr><td><%= e[0] %></td><td class="text-end fw-semibold"><%= e[1] %></td></tr><% }); %></tbody>
+      </table>
+    </div>
+    <div class="card">
+      <div class="card-header fw-semibold">Decisions recorded per stage</div>
+      <table class="table table-sm mb-0">
+        <thead><tr><th>Stage</th><th class="text-end">Approved</th><th class="text-end">Changes</th><th class="text-end">Rejected</th><th class="text-end">Vetoed</th></tr></thead>
+        <tbody>
+        <% ['REVIEWER', 'HOD', 'COE', 'DEAN', 'ADMIN'].forEach(function (st) { const d = stats.decisions[st] || {}; %>
+          <tr><td><%= st %></td><td class="text-end"><%= d.APPROVED || 0 %></td><td class="text-end"><%= d.CHANGES_REQUESTED || 0 %></td><td class="text-end"><%= d.REJECTED || 0 %></td><td class="text-end"><%= d.VETOED || 0 %></td></tr>
+        <% }); %>
+        </tbody>
+      </table>
+      <div class="card-footer small text-muted">
+        Completion rate: <strong><%= stats.summary.completionRate %>%</strong>
+        · Avg. days to final approval: <strong><%= stats.summary.avgDaysToApproval === null ? '—' : stats.summary.avgDaysToApproval %></strong>
+        · Avg. revisions per submitted paper: <strong><%= stats.summary.avgRevisions === null ? '—' : stats.summary.avgRevisions %></strong>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="card mb-4">
+  <div class="card-header fw-semibold">Department-wise summary (IQAC)</div>
+  <div class="table-responsive">
+    <table class="table table-sm align-middle mb-0">
+      <thead><tr><th>Department</th><th class="text-end">Assigned</th><th class="text-end">Submitted</th><th class="text-end">Pending review</th><th class="text-end">Modifications</th><th class="text-end">In approval</th><th class="text-end">Approved</th><th class="text-end">Rejected</th><th class="text-end">Completion</th></tr></thead>
+      <tbody>
+      <% stats.byDepartment.forEach(function (d) { %>
+        <tr><td><%= d.department_code %> — <%= d.department_name %></td><td class="text-end"><%= d.total %></td><td class="text-end"><%= d.submitted %></td><td class="text-end"><%= d.pending_review %></td><td class="text-end"><%= d.revision_required %></td><td class="text-end"><%= d.in_approval %></td><td class="text-end"><%= d.approved %></td><td class="text-end"><%= d.rejected %></td><td class="text-end"><%= d.total ? Math.round(d.approved * 100 / d.total) : 0 %>%</td></tr>
+      <% }); %>
+      <% if (!stats.byDepartment.length) { %><tr><td colspan="9" class="text-center text-muted py-3">No question papers allocated yet.</td></tr><% } %>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-header fw-semibold d-flex justify-content-between"><span>Question papers</span><span class="badge text-bg-light border"><%= papers.length %></span></div>
+  <%- include('_table', { rows: papers, empty: 'No question papers match these filters.' }) %>
+</div>
+<%- include('../partials/footer') %>

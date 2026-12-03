@@ -7,7 +7,8 @@ const sessionMiddleware = require('./config/session');
 const { csrfToken, csrfProtect } = require('./middleware/csrf.middleware');
 const { flash } = require('./middleware/flash.middleware');
 const { requestLogger } = require('./middleware/request-logger.middleware');
-const { NAV } = require('./config/navigation');
+const { navFor } = require('./config/navigation');
+const { ROLE_LABELS, can } = require('./config/permissions');
 
 const app = express();
 app.set('view engine', 'ejs');
@@ -71,7 +72,10 @@ app.use(csrfToken);
 app.use(flash);
 app.use((req, res, next) => {
   res.locals.currentUser = req.session.user || null;
-  res.locals.nav = req.session.user ? NAV[req.session.user.role] || [] : [];
+  // Computed at render time so a role/sub-role refreshed by requireAuth is reflected immediately.
+  Object.defineProperty(res.locals, 'nav', { enumerable: true, configurable: true, get: () => navFor(req.session.user) });
+  res.locals.roleLabel = (code) => ROLE_LABELS[code] || code;
+  res.locals.can = (perm) => can(req.session.user, perm);
   res.locals.currentPath = req.path;
   res.locals.title = 'Examination Management Platform';
   res.locals.unreadNotifications = 0;
@@ -105,6 +109,7 @@ app.use('/printing/papers', require('./modules/printing/printing.routes'));
 app.use('/verifier/marks', require('./modules/evaluations/verifier.routes'));
 app.use('/head', require('./modules/supervision/supervision.routes'));
 app.use('/papers', require('./modules/paper-collab/paper-collab.routes'));
+app.use('/qp', require('./modules/qp-workflow/qp-workflow.routes'));
 app.use('/notifications', require('./modules/notifications/notifications.routes'));
 app.use('/student', require('./modules/student-portal/student-portal.routes'));
 app.use('/announcements', require('./modules/announcements/announcements.routes'));

@@ -1,14 +1,14 @@
 const express = require('express');
 const { body, validationResult } = require('express-validator');
 const { requireAuth } = require('../../middleware/auth.middleware');
-const { requireRole } = require('../../middleware/role.middleware');
+const { requireRole, requirePermission } = require('../../middleware/role.middleware');
 const { asyncHandler } = require('../../middleware/async.middleware');
 const { setFlash } = require('../../middleware/flash.middleware');
 const { query } = require('../../config/database');
 const academics = require('./academics.service');
 
 const router = express.Router();
-router.use(requireAuth, requireRole('ADMIN'));
+router.use(requireAuth, requireRole('ADMIN'), requirePermission('academics.manage'));
 
 const errorsOf = (req) => validationResult(req).array().map((e) => e.msg);
 

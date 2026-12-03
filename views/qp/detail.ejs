@@ -1,0 +1,192 @@
+<%- include('../partials/header') %>
+<% const fmt = function (d) { return d ? new Date(d).toISOString().slice(0, 16).replace('T', ' ') : '—'; }; %>
+<% const STEPS = [
+  ['Setter', ['ASSIGNED', 'IN_PROGRESS', 'REVISION_REQUIRED']],
+  ['Reviewer', ['SUBMITTED_FOR_REVIEW', 'RESUBMITTED', 'REVIEWER_APPROVED']],
+  ['HOD', ['PENDING_HOD_APPROVAL']],
+  ['COE', ['PENDING_COE_APPROVAL']],
+  ['Dean', ['PENDING_DEAN_APPROVAL']],
+  ['Approved', ['APPROVED']]
+]; %>
+<% const currentStep = STEPS.findIndex(function (s) { return s[1].includes(qp.status); }); %>
+<nav aria-label="breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="/qp">Question papers</a></li><li class="breadcrumb-item active"><%= qp.qp_uid %></li></ol></nav>
+
+<div class="d-flex justify-content-between align-items-start mb-3 flex-wrap gap-2">
+  <div>
+    <h1 class="h3 mb-1"><%= qp.title %></h1>
+    <div class="text-muted">QP ID <code><%= qp.qp_uid %></code> · Code <strong><%= qp.qp_code %></strong> · Semester <%= qp.semester %> · AY <%= qp.academic_year %> · <%= qp.department_code %><% if (qp.course_code) { %> · <%= qp.course_code %> <%= qp.course_title %><% } %></div>
+  </div>
+  <span class="badge fs-6 text-bg-<%= tones[qp.status] || 'secondary' %>"><%= labels[qp.status] %></span>
+</div>
+
+<div class="card mb-4">
+  <div class="card-body">
+    <div class="d-flex flex-wrap gap-2 align-items-center" aria-label="Approval hierarchy">
+      <% STEPS.forEach(function (s, i) { %>
+        <% const tone = qp.status === 'REJECTED' ? 'light border' : (i < currentStep ? 'success' : (i === currentStep ? 'primary' : 'light border')); %>
+        <span class="badge text-bg-<%= tone %> px-3 py-2"><%= s[0] %></span><% if (i < STEPS.length - 1) { %><span class="text-muted">&rarr;</span><% } %>
+      <% }); %>
+      <% if (qp.status === 'REJECTED') { %><span class="badge text-bg-danger px-3 py-2 ms-2">Rejected</span><% } %>
+    </div>
+    <div class="row mt-3 small">
+      <div class="col-md-3"><span class="text-muted">Setter</span><div class="fw-semibold"><%= qp.setter_name %><%= rel.isSetter ? ' (you)' : '' %></div></div>
+      <div class="col-md-3"><span class="text-muted">Reviewer</span><div class="fw-semibold"><%= qp.reviewer_name %><%= rel.isReviewer ? ' (you)' : '' %></div></div>
+      <div class="col-md-2"><span class="text-muted">Allocated by</span><div><%= qp.allocated_by_name %></div></div>
+      <div class="col-md-2"><span class="text-muted">Due</span><div class="<%= qp.is_overdue ? 'text-danger fw-semibold' : '' %>"><%= qp.due_date ? new Date(qp.due_date).toISOString().slice(0, 10) : '—' %><%= qp.is_overdue ? ' (overdue)' : '' %></div></div>
+      <div class="col-md-2"><span class="text-muted">Revision</span><div><%= qp.revision_no || 'not yet submitted' %></div></div>
+    </div>
+  </div>
+</div>
+
+<div class="row g-4">
+  <div class="col-lg-8">
+    <% if (allowed.edit) { %>
+      <div class="card mb-4 border-primary">
+        <div class="card-header fw-semibold">Edit paper <span class="text-muted small">(editing is locked once you submit, and restored when comments come back)</span></div>
+        <div class="card-body">
+          <form method="post" action="/qp/<%= qp.id %>/save" id="qp-edit-form">
+            <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+            <div class="row g-3">
+              <div class="col-md-6"><label class="form-label" for="totalMarks">Total marks</label><input class="form-control" id="totalMarks" name="totalMarks" type="number" step="0.5" min="1" max="1000" value="<%= qp.total_marks !== null ? Number(qp.total_marks) : '' %>"></div>
+              <div class="col-md-6"><label class="form-label" for="durationMinutes">Duration (minutes)</label><input class="form-control" id="durationMinutes" name="durationMinutes" type="number" min="1" max="600" value="<%= qp.duration_minutes || '' %>"></div>
+              <div class="col-12"><label class="form-label" for="instructions">Instructions to candidates</label><textarea class="form-control" id="instructions" name="instructions" rows="3" maxlength="5000"><%= qp.instructions || '' %></textarea></div>
+              <div class="col-12"><label class="form-label" for="content">Question paper content</label><textarea class="form-control font-monospace" id="content" name="content" rows="16" maxlength="100000" placeholder="Section A&#10;1. ... (5 marks)&#10;2. ..."><%= qp.content || '' %></textarea></div>
+            </div>
+            <div class="mt-3 d-flex gap-2">
+              <button class="btn btn-outline-primary" type="submit">Save draft</button>
+              <button class="btn btn-primary" type="submit" formaction="/qp/<%= qp.id %>/submit"><%= qp.status === 'REVISION_REQUIRED' ? 'Resubmit to reviewer' : 'Submit to reviewer' %></button>
+            </div>
+          </form>
+        </div>
+      </div>
+    <% } else if (rel.isSetter && ['SUBMITTED_FOR_REVIEW', 'RESUBMITTED'].includes(qp.status)) { %>
+      <div class="alert alert-info">Submitted to the reviewer. Editing is temporarily disabled until the reviewer responds.</div>
+    <% } %>
+
+    <% if (allowed.forward) { %>
+      <div class="card mb-4 border-success">
+        <div class="card-body d-flex justify-content-between align-items-center">
+          <div><div class="fw-semibold">Reviewer approved this paper.</div><div class="small text-muted">Forward it into the approval hierarchy (HOD &rarr; COE &rarr; Dean).</div></div>
+          <form method="post" action="/qp/<%= qp.id %>/forward"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><button class="btn btn-success" type="submit">Forward for approval</button></form>
+        </div>
+      </div>
+    <% } %>
+
+    <% if (allowed.review) { %>
+      <div class="card mb-4 border-primary">
+        <div class="card-header fw-semibold">Your review</div>
+        <div class="card-body">
+          <form method="post" action="/qp/<%= qp.id %>/review">
+            <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+            <label class="form-label" for="review-comments">Comments <span class="text-muted">(required to request changes or reject)</span></label>
+            <textarea class="form-control mb-3" id="review-comments" name="comments" rows="4" maxlength="5000"></textarea>
+            <div class="d-flex gap-2">
+              <button class="btn btn-success" name="decision" value="APPROVE" type="submit">Approve</button>
+              <button class="btn btn-warning" name="decision" value="CHANGES" type="submit">Request modifications</button>
+              <button class="btn btn-outline-danger" name="decision" value="REJECT" type="submit">Reject</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    <% } %>
+
+    <% [['hod', 'HOD approval'], ['coe', 'COE approval'], ['dean', 'Dean — final approval']].forEach(function (st) { if (!allowed[st[0]]) return; %>
+      <div class="card mb-4 border-dark">
+        <div class="card-header fw-semibold"><%= st[1] %></div>
+        <div class="card-body">
+          <form method="post" action="/qp/<%= qp.id %>/<%= st[0] %>">
+            <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+            <label class="form-label" for="<%= st[0] %>-comments">Comments <span class="text-muted">(required to return or reject)</span></label>
+            <textarea class="form-control mb-3" id="<%= st[0] %>-comments" name="comments" rows="3" maxlength="5000"></textarea>
+            <div class="d-flex gap-2">
+              <button class="btn btn-success" name="decision" value="APPROVE" type="submit"><%= st[0] === 'dean' ? 'Give final approval' : 'Approve & forward' %></button>
+              <button class="btn btn-warning" name="decision" value="RETURN" type="submit">Return for revision</button>
+              <button class="btn btn-outline-danger" name="decision" value="REJECT" type="submit">Reject</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    <% }); %>
+
+    <% if (showContent) { %>
+      <div class="card mb-4">
+        <div class="card-header fw-semibold d-flex justify-content-between">
+          <span><%= rel.isSetter ? 'Latest submitted revision' : 'Submitted paper' %></span>
+          <% if (latestRevision) { %><span class="small text-muted">Revision <%= latestRevision.revision_no %> · <%= fmt(latestRevision.submitted_at) %></span><% } %>
+        </div>
+        <div class="card-body">
+          <% if (latestRevision) { %>
+            <div class="small text-muted mb-2">Total marks: <%= latestRevision.total_marks !== null ? Number(latestRevision.total_marks) : '—' %> · Duration: <%= latestRevision.duration_minutes || '—' %> min</div>
+            <% if (latestRevision.instructions) { %><div class="mb-2"><strong>Instructions:</strong> <span style="white-space: pre-wrap"><%= latestRevision.instructions %></span></div><% } %>
+            <pre class="bg-light p-3 border rounded mb-0" style="white-space: pre-wrap"><%= latestRevision.content %></pre>
+          <% } else { %>
+            <p class="text-muted mb-0">The setter has not submitted this paper yet.</p>
+          <% } %>
+        </div>
+      </div>
+      <% if (revisions.length > 1) { %>
+        <div class="card mb-4">
+          <div class="card-header fw-semibold">Earlier revisions</div>
+          <div class="card-body">
+            <% revisions.slice(1).forEach(function (r) { %>
+              <details class="mb-2"><summary>Revision <%= r.revision_no %> — <%= fmt(r.submitted_at) %></summary><pre class="bg-light p-2 border rounded mt-2" style="white-space: pre-wrap"><%= r.content %></pre></details>
+            <% }); %>
+          </div>
+        </div>
+      <% } %>
+    <% } else { %>
+      <div class="alert alert-secondary">Paper content is confidential and visible only to the setter, reviewer, HOD, COE, Dean and Super Admin.</div>
+    <% } %>
+  </div>
+
+  <div class="col-lg-4">
+    <div class="card mb-4">
+      <div class="card-header fw-semibold">Approval &amp; review record</div>
+      <ul class="list-group list-group-flush">
+        <% actions.slice().reverse().forEach(function (a) { %>
+          <% const tone = { APPROVED: 'success', REJECTED: 'danger', VETOED: 'danger', CHANGES_REQUESTED: 'warning' }[a.action] || 'secondary'; %>
+          <li class="list-group-item small">
+            <div class="d-flex justify-content-between"><span><span class="badge text-bg-light border"><%= a.stage %></span> <span class="badge text-bg-<%= tone %>"><%= a.action.replaceAll('_', ' ') %></span></span><span class="text-muted"><%= fmt(a.created_at) %></span></div>
+            <div class="mt-1"><%= a.actor_name %> · <%= labels[a.to_status] %><% if (a.revision_no) { %> · r<%= a.revision_no %><% } %></div>
+            <% if (a.comments) { %><div class="mt-1 fst-italic" style="white-space: pre-wrap"><%= a.comments %></div><% } %>
+          </li>
+        <% }); %>
+      </ul>
+    </div>
+
+    <% if (allowed.reassign && staff) { %>
+      <div class="card mb-4">
+        <div class="card-header fw-semibold">Reassign (HOD)</div>
+        <div class="card-body">
+          <form method="post" action="/qp/<%= qp.id %>/reassign">
+            <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+            <label class="form-label small" for="re-setter">Setter</label>
+            <select class="form-select form-select-sm mb-2" id="re-setter" name="setterId">
+              <% staff.setters.forEach(function (u) { %><option value="<%= u.id %>" <%= String(u.id) === String(qp.setter_id) ? 'selected' : '' %>><%= u.full_name %></option><% }); %>
+            </select>
+            <label class="form-label small" for="re-reviewer">Reviewer</label>
+            <select class="form-select form-select-sm mb-2" id="re-reviewer" name="reviewerId">
+              <% staff.reviewers.forEach(function (u) { %><option value="<%= u.id %>" <%= String(u.id) === String(qp.reviewer_id) ? 'selected' : '' %>><%= u.full_name %> (<%= roleLabel(u.role) %>)</option><% }); %>
+            </select>
+            <input class="form-control form-control-sm mb-2" name="reason" maxlength="2000" placeholder="Reason (optional)" aria-label="Reason for reassignment">
+            <button class="btn btn-sm btn-outline-primary" type="submit">Update allocation</button>
+          </form>
+        </div>
+      </div>
+    <% } %>
+
+    <% if (allowed.veto) { %>
+      <div class="card mb-4 border-danger">
+        <div class="card-header fw-semibold text-danger">Veto</div>
+        <div class="card-body">
+          <form method="post" action="/qp/<%= qp.id %>/veto">
+            <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+            <textarea class="form-control form-control-sm mb-2" name="reason" rows="2" maxlength="5000" required placeholder="Reason for veto" aria-label="Reason for veto"></textarea>
+            <button class="btn btn-sm btn-danger" type="submit">Veto paper</button>
+          </form>
+        </div>
+      </div>
+    <% } %>
+  </div>
+</div>
+<%- include('../partials/footer') %>

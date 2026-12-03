@@ -1,0 +1,20 @@
+<%- include('../partials/header') %>
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <div>
+    <h1 class="h3 mb-1">Question Paper Workflow</h1>
+    <p class="text-muted mb-0">Setter &rarr; Reviewer &rarr; HOD &rarr; COE &rarr; Dean. Every paper is tracked by its unique QP ID.</p>
+  </div>
+  <div class="d-flex gap-2">
+    <% if (currentUser.role === 'DEPARTMENT_HEAD') { %><a class="btn btn-primary" href="/qp/allocate">Allocate a paper</a><% } %>
+    <% if (can('qp.track')) { %><a class="btn btn-outline-secondary" href="/qp/tracking">Tracking &amp; reports</a><% } %>
+  </div>
+</div>
+
+<% sections.forEach(function (section) { %>
+  <div class="card mb-4">
+    <div class="card-header fw-semibold d-flex justify-content-between"><span><%= section.title %></span><span class="badge text-bg-light border"><%= section.rows.length %></span></div>
+    <% if (section.filterable) { %><div class="px-3 pt-3"><%- include('_filters', { action: '/qp', filters, departments }) %></div><% } %>
+    <%- include('_table', { rows: section.rows, empty: section.empty }) %>
+  </div>
+<% }); %>
+<%- include('../partials/footer') %>

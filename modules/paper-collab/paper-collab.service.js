@@ -1,5 +1,6 @@
 // Cross-role paper collaboration: comments, download access control,
 // 15-minute freeze after unauthorised attempts, and optional download password.
+const { isAdminRole } = require('../../config/permissions');
 const bcrypt = require('bcryptjs');
 const { query, withTransaction } = require('../../config/database');
 const { AppError, ForbiddenError, NotFoundError, ValidationError } = require('../../config/errors');
@@ -61,7 +62,7 @@ async function lockPaper(paperId, userId, reason) {
 async function clearLock(paperId, user, ip) {
   const paper = await getPaper(paperId);
   const ctx = await userContext(user.id);
-  const canClear = ctx.role === 'ADMIN' || Number(paper.created_by) === Number(user.id);
+  const canClear = isAdminRole(ctx.role) || Number(paper.created_by) === Number(user.id);
   if (!canClear) throw new ForbiddenError('Only the paper owner or an administrator can clear a download freeze. Ask the paper owner to clear it.');
   await withTransaction(async (db) => {
     await db.query('DELETE FROM paper_download_locks WHERE paper_id=$1', [paperId]);
@@ -85,7 +86,7 @@ async function listDownloadAttempts(paperId, limit = 30) {
 async function setDownloadPassword(paperId, user, password, ip) {
   const paper = await getPaper(paperId);
   const ctx = await userContext(user.id);
-  const canSet = ctx.role === 'ADMIN' || Number(paper.created_by) === Number(user.id);
+  const canSet = isAdminRole(ctx.role) || Number(paper.created_by) === Number(user.id);
   if (!canSet) throw new ForbiddenError('Only the paper owner or an administrator can set a download password.');
   const clean = String(password || '').trim();
   if (clean && clean.length < 6) throw new ValidationError('The download password must be at least 6 characters');
@@ -98,7 +99,7 @@ async function setDownloadPassword(paperId, user, password, ip) {
 }
 
 function roleMayDownload(role, status, sameDepartment) {
-  if (role === 'ADMIN') return true;
+  if (isAdminRole(role)) return true;
   if (role === 'REVIEWER') {
     return ['SUBMITTED', 'UNDER_REVIEW', 'APPROVED', 'REJECTED', 'RELEASED_FOR_PRINTING'].includes(status);
   }
@@ -123,7 +124,7 @@ async function requestDownload(versionId, user, { password = '' } = {}, ip = nul
   const ctx = await userContext(user.id);
   const role = (ctx && ctx.role) || user.role;
   const isOwner = Number(version.paper_owner) === Number(user.id);
-  const isAdmin = role === 'ADMIN';
+  const isAdmin = isAdminRole(role);
 
   const lock = await activeLock(paperId);
   if (lock && !isAdmin) {
@@ -170,7 +171,7 @@ async function assertCommentAccess(paperId, user) {
   const owner = Number(paper.created_by) === Number(user.id);
   const sameDepartment = Boolean(ctx && ctx.department_id &&
     String(ctx.department_id) === String(paper.department_id));
-  const allowed = role === 'ADMIN' || owner ||
+  const allowed = isAdminRole(role) || owner ||
     ((role === 'SUBJECT_HEAD' || role === 'DEPARTMENT_HEAD') && sameDepartment) ||
     role === 'REVIEWER' || role === 'CONTROLLER';
   if (!allowed) throw new ForbiddenError('You cannot comment on this paper. Only staff involved with this paper can comment.');

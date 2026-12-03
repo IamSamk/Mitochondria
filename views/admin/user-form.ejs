@@ -28,6 +28,15 @@
             <% departments.forEach(function (d) { %><option value="<%= d.id %>" <%= String(form.departmentId || (user && user.department_id)) === String(d.id) ? 'selected' : '' %>><%= d.code %> — <%= d.name %></option><% }); %>
           </select>
         </div>
+        <% if (canManageAdmins) { %>
+        <div class="col-md-6">
+          <label class="form-label" for="adminSubRole">Admin sub-role <span class="text-muted">(Admin role only)</span></label>
+          <select class="form-select" id="adminSubRole" name="adminSubRole">
+            <% Object.entries(subRoles).forEach(function ([code, sr]) { %><option value="<%= code %>" <%= (form.adminSubRole || form.admin_sub_role || 'GENERAL') === code ? 'selected' : '' %>><%= sr.label %></option><% }); %>
+          </select>
+          <div class="form-text">Ignored for non-admin roles. See <a href="/admin/users/sub-roles">sub-role permissions</a>.</div>
+        </div>
+        <% } %>
         <% if (mode === 'create') { %>
         <div class="col-md-6">
           <label class="form-label" for="password">Initial password</label>

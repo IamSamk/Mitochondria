@@ -15,13 +15,14 @@
     <div class="brand mb-4">Exam Management</div>
     <ul class="nav flex-column">
       <% nav.forEach(function (item) { %>
+        <% if (!item[1]) { %><li class="nav-item mt-3 mb-1 px-3 small text-uppercase text-muted"><%= item[0] %></li><% return; } %>
         <li class="nav-item"><a class="nav-link <%= (currentPath === item[1] || currentPath.startsWith(item[1] + '/')) ? 'active' : '' %>" href="<%= item[1] %>"><%= item[0] %></a></li>
       <% }) %>
     </ul>
   </nav>
   <div class="flex-grow-1">
     <header class="topbar d-flex justify-content-between align-items-center px-4 py-2">
-      <span class="text-muted"><%= currentUser.fullName %> &middot; <span class="badge text-bg-secondary"><%= currentUser.role %></span></span>
+      <span class="text-muted"><%= currentUser.fullName %> &middot; <span class="badge text-bg-secondary"><%= roleLabel(currentUser.role) %><% if (currentUser.adminSubRole) { %> · <%= currentUser.adminSubRole.replaceAll("_", " ") %><% } %></span></span>
       <div class="d-flex align-items-center gap-2">
         <a class="btn btn-sm btn-outline-secondary" href="/notifications">Notifications<span id="notification-count" class="badge text-bg-danger d-none ms-1"></span></a>
         <a class="btn btn-sm btn-outline-secondary" href="/account">My account</a>
@@ -32,6 +33,9 @@
       </div>
     </header>
     <main class="p-4">
+      <% if (locals.superAdminReadOnly) { %>
+        <div class="alert alert-info py-2" role="status">Read-only view. As Super Admin you can see this area, but actions here (create, edit, approve, download) must be taken by the assigned role holder.</div>
+      <% } %>
       <%- include('alerts') %>
 <% } else { %>
 <main class="container py-5">

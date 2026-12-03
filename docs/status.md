@@ -24,9 +24,11 @@
 | Question assembly | Tested | M7 | Contributed question pool, review/scoring, auto-assembly by topic/difficulty/marks, materialize to paper draft | - |
 | Exam timetable solver | Tested | M7 | Conflict graph from shared students, greedy graph colouring, exam slots | - |
 | Announcements | Tested | M7 | Department/role-targeted notices, student-facing list | - |
-| Integration | Tested | All | 50 Jest/Supertest tests across 6 suites: nav routes, RBAC, students, account, full lifecycle, role workflows | — |
+| RBAC v3: Super Admin, Dean, HOD, COE, admin sub-roles | Tested | M1 | Per-role dashboards and sidebars, sub-role permission guards, only Super Admin manages admin accounts, live sub-role refresh | — |
+| QP allocation & approval hierarchy | Tested | M3 | HOD allocation with unique QP ID, self-review blocked (service + DB CHECK), edit lock/unlock, mandatory comments, resubmission snapshots, HOD → COE → Dean, COE/admin veto, notifications at every step, IQAC tracking + CSV, reminders | — |
+| Integration | Tested | All | 102 Jest/Supertest tests across 9 suites: nav routes, RBAC, students, account, full lifecycle, role workflows | — |
 | Deployment / docs | Tested | All | `pnpm build` migrations + seed; missing-env setup page verified | — |
 
-Notes: schema migrations are 001-008 (initial, student registry, role workflows, student portal/notifications, revaluation, seating templates, announcements, question assembly/timetable). The automated suite (pnpm test) rebuilds emp_test from migrations + seed and covers 51 tests across 6 suites.
+Notes: migration 011 adds admin sub-roles and the QP allocation tables (`qp_allocations`, `qp_revisions`, `qp_actions`). Schema migrations are 001-008 (initial, student registry, role workflows, student portal/notifications, revaluation, seating templates, announcements, question assembly/timetable). The automated suite (pnpm test) rebuilds emp_test from migrations + seed and covers 102 tests across 9 suites.
 
 

@@ -14,7 +14,9 @@ const ACCOUNTS = {
   VERIFIER: 'verifier@college.test',
   SUBJECT_HEAD: 'subjecthead@college.test',
   DEPARTMENT_HEAD: 'depthead@college.test',
-  STUDENT: 'student1@college.test'
+  STUDENT: 'student1@college.test',
+  SUPER_ADMIN: 'superadmin@college.test',
+  DEAN: 'dean@college.test'
 };
 
 for (const [role, email] of Object.entries(ACCOUNTS)) {
@@ -23,7 +25,7 @@ for (const [role, email] of Object.entries(ACCOUNTS)) {
       const { agent, res } = await loginAs(email);
       expect(res.status).toBe(302);
       expect(NAV[role].length).toBeGreaterThan(1);
-      for (const [label, path] of NAV[role]) {
+      for (const [label, path] of NAV[role].filter(([, p]) => p)) { // null path = section heading
         const page = await agent.get(path);
         expect({ label, path, status: page.status }).toEqual({ label, path, status: 200 });
       }

@@ -1,0 +1,52 @@
+<%- include('../partials/header') %>
+<div class="mb-3">
+  <h1 class="h3 mb-1">Admin Sub-roles</h1>
+  <p class="text-muted mb-0">Each Admin account carries one sub-role. The sub-role decides which administrative screens and actions are available. Super Admins have every permission.</p>
+</div>
+
+<div class="card mb-4">
+  <div class="card-header fw-semibold">Sub-role permissions</div>
+  <div class="table-responsive">
+    <table class="table align-middle mb-0">
+      <thead><tr><th>Sub-role</th><th>Scope</th><th>Permissions</th></tr></thead>
+      <tbody>
+      <% Object.entries(subRoles).forEach(function ([code, sr]) { %>
+        <tr>
+          <td><div class="fw-semibold"><%= sr.label %></div><code class="small"><%= code %></code></td>
+          <td class="small"><%= sr.description %></td>
+          <td><% sr.permissions.forEach(function (p) { %><span class="badge text-bg-light border me-1"><%= p %></span><% }); %></td>
+        </tr>
+      <% }); %>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-header fw-semibold">Admin accounts</div>
+  <div class="table-responsive">
+    <table class="table align-middle mb-0">
+      <thead><tr><th>Name</th><th>Email</th><th>Status</th><th>Sub-role</th></tr></thead>
+      <tbody>
+      <% admins.forEach(function (u) { %>
+        <tr>
+          <td class="fw-semibold"><%= u.full_name %></td>
+          <td><%= u.email %></td>
+          <td><span class="badge <%= u.is_active ? 'text-bg-success' : 'text-bg-danger' %>"><%= u.is_active ? 'Active' : 'Inactive' %></span></td>
+          <td>
+            <form class="d-flex gap-2" method="post" action="/admin/users/<%= u.id %>/sub-role">
+              <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+              <select class="form-select form-select-sm" name="adminSubRole" aria-label="Sub-role for <%= u.full_name %>">
+                <% Object.entries(subRoles).forEach(function ([code, sr]) { %><option value="<%= code %>" <%= (u.admin_sub_role || 'GENERAL') === code ? 'selected' : '' %>><%= sr.label %></option><% }); %>
+              </select>
+              <button class="btn btn-sm btn-primary" type="submit">Save</button>
+            </form>
+          </td>
+        </tr>
+      <% }); %>
+      <% if (!admins.length) { %><tr><td colspan="4" class="text-center text-muted py-4">No Admin accounts yet.</td></tr><% } %>
+      </tbody>
+    </table>
+  </div>
+</div>
+<%- include('../partials/footer') %>

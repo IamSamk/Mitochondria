@@ -3,15 +3,26 @@ const bcrypt = require('bcryptjs');
 const { pool } = require('../config/database');
 
 const ROLES = [
-  [1, 'ADMIN', 'System Administrator', 'Manages users, roles, departments, courses'],
-  [2, 'CONTROLLER', 'Examination Controller', 'Manages exams, releases papers, uploads/allocates scripts, monitors progress'],
+  [1, 'ADMIN', 'Admin', 'Manages system operations; permissions narrowed by admin sub-role'],
+  [2, 'CONTROLLER', 'Controller of Examinations (COE)', 'Examination-level QP verification, approval and veto; manages exams, releases, scripts and results'],
   [3, 'FACULTY', 'Faculty', 'Creates questions and papers, evaluates allocated scripts'],
   [4, 'REVIEWER', 'Question Paper Reviewer', 'Approves or rejects submitted papers'],
   [5, 'PRINTING', 'Printing Coordinator', 'Accesses only released approved papers'],
   [6, 'VERIFIER', 'Marks Verifier', 'Verifies and finalizes marks'],
   [7, 'SUBJECT_HEAD', 'Subject Head', 'Supervises papers and marks, approves or vetoes paper finalization'],
-  [8, 'DEPARTMENT_HEAD', 'Department Head', 'Read-only supervision of the whole department'],
-  [9, 'STUDENT', 'Student', 'Views exams, results, seat assignment; applies for revaluation']
+  [8, 'DEPARTMENT_HEAD', 'Head of Department (HOD)', 'Allocates question papers to setters/reviewers, approves department papers, supervises the department'],
+  [9, 'STUDENT', 'Student', 'Views exams, results, seat assignment; applies for revaluation'],
+  [10, 'SUPER_ADMIN', 'Super Admin', 'Complete system access and control, including admin accounts and sub-roles'],
+  [11, 'DEAN', 'Dean', 'Final approval authority for question papers']
+];
+
+// [email, admin sub-role] for demo Admin accounts.
+const ADMIN_SUB_ROLE_SEEDS = [
+  ['admin@college.test', 'GENERAL'],
+  ['useradmin@college.test', 'USER_MANAGER'],
+  ['academicadmin@college.test', 'ACADEMIC_MANAGER'],
+  ['examadmin@college.test', 'EXAM_OPERATIONS'],
+  ['auditor@college.test', 'AUDITOR']
 ];
 
 const DEMO_PASSWORD = 'Demo@12345'; // synthetic demo accounts only
@@ -43,6 +54,10 @@ async function seed({ demo = true } = {}) {
        VALUES ($1,$2,$3,$4,$5,$6)
        ON CONFLICT (email) DO UPDATE SET full_name=EXCLUDED.full_name RETURNING id`,
       [email, name, hash, role, deptIds[dept], active])).rows[0].id;
+  }
+
+  for (const [email, subRole] of ADMIN_SUB_ROLE_SEEDS) {
+    await pool.query(`UPDATE users SET admin_sub_role=$1 WHERE email=$2`, [subRole, email]);
   }
 
   const courseIds = {};
@@ -79,15 +94,21 @@ const DEPARTMENTS = [
 
 // [email, full name, role id, department code, active?]
 const DEMO_USER_SEEDS = [
+  ['superadmin@college.test', 'Demo Super Admin', 10, 'CSE'],
   ['admin@college.test', 'Demo Admin', 1, 'CSE'],
-  ['controller@college.test', 'Demo Controller', 2, 'CSE'],
+  ['useradmin@college.test', 'Demo Admin (User & Student Manager)', 1, 'CSE'],
+  ['academicadmin@college.test', 'Demo Admin (Academic Records)', 1, 'CSE'],
+  ['examadmin@college.test', 'Demo Admin (Exam Operations)', 1, 'CSE'],
+  ['auditor@college.test', 'Demo Admin (IQAC Auditor)', 1, 'CSE'],
+  ['dean@college.test', 'Demo Dean', 11, 'CSE'],
+  ['controller@college.test', 'Demo Controller of Examinations (COE)', 2, 'CSE'],
   ['faculty1@college.test', 'Demo Faculty One', 3, 'CSE'],
   ['faculty2@college.test', 'Demo Faculty Two', 3, 'CSE'],
   ['reviewer@college.test', 'Demo Reviewer', 4, 'CSE'],
   ['printing@college.test', 'Demo Printing Coordinator', 5, 'CSE'],
   ['verifier@college.test', 'Demo Marks Verifier', 6, 'CSE'],
   ['subjecthead@college.test', 'Demo Subject Head', 7, 'CSE'],
-  ['depthead@college.test', 'Demo Department Head', 8, 'CSE'],
+  ['depthead@college.test', 'Demo HOD (CSE)', 8, 'CSE'],
   [LINKED_STUDENT_EMAIL, 'Demo Student One', 9, 'CSE'],
   // Extra staff so allocation, re-allocation and cross-department scoping can be tested.
   ['faculty3@college.test', 'Demo Faculty Three', 3, 'CSE'],
@@ -95,7 +116,7 @@ const DEMO_USER_SEEDS = [
   ['faculty5@college.test', 'Demo Faculty Five (ECE)', 3, 'ECE'],
   ['faculty6@college.test', 'Demo Faculty Six (MECH)', 3, 'MECH'],
   ['subjecthead.ece@college.test', 'Demo Subject Head (ECE)', 7, 'ECE'],
-  ['depthead.ece@college.test', 'Demo Department Head (ECE)', 8, 'ECE'],
+  ['depthead.ece@college.test', 'Demo HOD (ECE)', 8, 'ECE'],
   ['former.faculty@college.test', 'Demo Former Faculty (deactivated)', 3, 'CSE', false],
   ['student2@college.test', 'Demo Student Two', 9, 'CSE'],
   ['student3@college.test', 'Demo Student Three', 9, 'CSE'],

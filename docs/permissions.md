@@ -1,4 +1,31 @@
-# Role-Permission Matrix (draft v2)
+# Role-Permission Matrix (draft v3)
+
+## Question paper allocation workflow (v3)
+
+Roles: **Super Admin**, **Admin** (with sub-role), **Faculty** (setter), **Reviewer**, **HOD** (`DEPARTMENT_HEAD`), **COE** (`CONTROLLER`), **Dean**. Role codes are unchanged for data compatibility; the UI shows the new labels.
+
+| Capability | Super Admin | Admin (sub-role) | Faculty | Reviewer | HOD | COE | Dean |
+|---|---|---|---|---|---|---|---|
+| Allocate / reassign a paper to setter + reviewer | — | — | — | — | own dept | — | — |
+| Edit paper content (only while Assigned / In Progress / Revision Required) | — | — | as setter | — | — | — | — |
+| Submit / resubmit to reviewer | — | — | as setter | — | — | — | — |
+| Approve / request modifications / reject (comments required) | — | — | as assigned reviewer, never own paper | as assigned reviewer | — | — | — |
+| Forward a reviewer-approved paper | — | — | as setter | — | own dept | — | — |
+| HOD approval / return / reject | — | — | — | — | own dept | — | — |
+| COE approval / return / reject | — | — | — | — | — | ✔ | — |
+| Final approval / return / reject | — | — | — | — | — | — | ✔ |
+| Veto (reject with reason) | any stage | Exam Operations: before final approval | — | — | — | any stage | — |
+| Read paper content | ✔ | — (metadata only) | own | assigned | own dept | ✔ | ✔ |
+| QP tracking dashboard | ✔ | General, Exam Ops, Auditor | — | — | own dept | ✔ | ✔ |
+| IQAC statistics + CSV export | ✔ | General, Exam Ops, Auditor | — | — | own dept | ✔ | ✔ |
+| View other roles' areas (COE, HOD, Faculty, Reviewer, Printing, Verifier) | read-only: pages open with a banner; writes and secure downloads return 403 | — | — | — | — | — | — |
+| Send pending-action reminders | ✔ | — | — | — | own dept | ✔ | ✔ |
+
+Admin sub-roles (`users.admin_sub_role`): **GENERAL** (users, students, academics, audit, QP tracking/reports), **USER_MANAGER** (users, students), **ACADEMIC_MANAGER** (departments/courses), **EXAM_OPERATIONS** (QP tracking/reports, veto), **AUDITOR** (audit log, QP tracking/reports; read-only). Only a Super Admin can create or modify Admin / Super Admin accounts, reset their passwords, or change sub-roles. Role and sub-role changes apply on the user's next request.
+
+QP status flow: `ASSIGNED → IN_PROGRESS → SUBMITTED_FOR_REVIEW → (REVISION_REQUIRED → RESUBMITTED)* → REVIEWER_APPROVED → PENDING_HOD_APPROVAL → PENDING_COE_APPROVAL → PENDING_DEAN_APPROVAL → APPROVED`, with `REJECTED` reachable from review, any approval stage, or a veto; HOD/COE/Dean "return" sends the paper back to `REVISION_REQUIRED`. Every transition is a row in `qp_actions`; every submission a row in `qp_revisions`. A database `CHECK` prevents setter = reviewer.
+
+## Earlier matrix (exam operations)
 
 Decisions confirmed by the team: multiple paper sets (A/B/C); separate Reviewer, Printing Coordinator and Marks Verifier; **no** separate Answer Script Coordinator (Controller does it); one evaluator per script with student ID visible; staff-only results (no student portal). The **Subject Head** and **Department Head** supervise the same department scope; the subject head acts (approves/vetoes), while the department head is read-only apart from comments.
 

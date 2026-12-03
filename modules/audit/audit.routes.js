@@ -1,11 +1,11 @@
 const express = require('express');
 const { requireAuth } = require('../../middleware/auth.middleware');
-const { requireRole } = require('../../middleware/role.middleware');
+const { requireRole, requirePermission } = require('../../middleware/role.middleware');
 const { asyncHandler } = require('../../middleware/async.middleware');
 const { query } = require('../../config/database');
 
 const router = express.Router();
-router.use(requireAuth, requireRole('ADMIN'));
+router.use(requireAuth, requireRole('ADMIN'), requirePermission('audit.view'));
 
 const PAGE_SIZE = 50;
 

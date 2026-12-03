@@ -1,0 +1,24 @@
+<div class="table-responsive">
+  <table class="table table-hover align-middle mb-0">
+    <thead><tr><th>QP ID</th><th>Title / Code</th><th>Sem · AY</th><th>Dept</th><th>Setter</th><th>Reviewer</th><th>Status</th><th>Due</th><th></th></tr></thead>
+    <tbody>
+    <% rows.forEach(function (p) { %>
+      <tr>
+        <td><code class="small"><%= p.qp_uid %></code></td>
+        <td><div class="fw-semibold"><%= p.title %></div><div class="small text-muted"><%= p.qp_code %><% if (p.course_code) { %> · <%= p.course_code %><% } %></div></td>
+        <td class="text-nowrap">S<%= p.semester %> · <%= p.academic_year %></td>
+        <td><%= p.department_code %></td>
+        <td><%= p.setter_name %></td>
+        <td><%= p.reviewer_name %></td>
+        <td>
+          <span class="badge text-bg-<%= tones[p.status] || 'secondary' %>"><%= labels[p.status] %></span>
+          <% if (p.revision_no > 0) { %><span class="small text-muted">r<%= p.revision_no %></span><% } %>
+        </td>
+        <td class="text-nowrap small <%= p.is_overdue ? 'text-danger fw-semibold' : '' %>"><%= p.due_date ? new Date(p.due_date).toISOString().slice(0, 10) : '—' %><%= p.is_overdue ? ' (overdue)' : '' %></td>
+        <td class="text-end"><a class="btn btn-sm btn-outline-primary" href="/qp/<%= p.id %>">Open</a></td>
+      </tr>
+    <% }); %>
+    <% if (!rows.length) { %><tr><td colspan="9" class="text-center text-muted py-4"><%= empty %></td></tr><% } %>
+    </tbody>
+  </table>
+</div>
