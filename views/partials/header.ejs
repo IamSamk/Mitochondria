@@ -15,6 +15,7 @@
     <div class="brand mb-4">Exam Management</div>
     <ul class="nav flex-column">
       <% nav.forEach(function (item) { %>
+        <% if (!item[1]) { %><li class="nav-item mt-3 mb-1 px-3 small text-uppercase text-muted"><%= item[0] %></li><% return; } %>
         <li class="nav-item"><a class="nav-link <%= (currentPath === item[1] || currentPath.startsWith(item[1] + '/')) ? 'active' : '' %>" href="<%= item[1] %>"><%= item[0] %></a></li>
       <% }) %>
     </ul>
@@ -32,6 +33,9 @@
       </div>
     </header>
     <main class="p-4">
+      <% if (locals.superAdminReadOnly) { %>
+        <div class="alert alert-info py-2" role="status">Read-only view. As Super Admin you can see this area, but actions here (create, edit, approve, download) must be taken by the assigned role holder.</div>
+      <% } %>
       <%- include('alerts') %>
 <% } else { %>
 <main class="container py-5">

@@ -8,6 +8,13 @@ const notifications = require('../notifications/notifications.service');
 
 const router = express.Router();
 router.use(requireAuth, requireRole('STUDENT'));
+// The portal shows the signed-in student's own records, so a Super Admin (read-only visitor) has none:
+// send them to the student registry instead of a "no student record" error.
+router.use((req, res, next) => {
+  if (req.session.user.role !== 'SUPER_ADMIN') return next();
+  setFlash(req, 'info', 'Student pages show a student\'s own records. Use the student registry to view any student.');
+  return res.redirect('/admin/students');
+});
 
 router.get('/dashboard', asyncHandler(async (req, res) => {
   const { student, exams } = await portal.upcomingExams(req.session.user.id);

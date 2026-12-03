@@ -97,6 +97,33 @@ describe('role-based access control', () => {
     expect((await newbie.agent.get('/admin/users')).status).toBe(200);
     expect((await newbie.agent.get('/admin/audit')).status).toBe(403);
   });
+
+  it('gives a Super Admin read-only access to every other role area', async () => {
+    const BANNER = 'As Super Admin you can see this area';
+    const sa = await signedIn('superadmin@college.test');
+    for (const path of ['/controller/exams', '/controller/results', '/faculty/papers', '/faculty/questions',
+      '/reviewer/papers', '/printing/papers', '/verifier/marks', '/head/papers', '/revaluation']) {
+      const page = await sa.agent.get(path);
+      expect({ path, status: page.status }).toEqual({ path, status: 200 });
+      expect(page.text).toContain(BANNER);
+    }
+    // Sidebar lists the read-only areas.
+    expect((await sa.agent.get('/dashboard')).text).toContain('COE: Examinations');
+    // Admin areas are full access, so no read-only banner there.
+    expect((await sa.agent.get('/admin/users')).text).not.toContain(BANNER);
+    // Writes and secure downloads stay with the real role holder.
+    const exams = await query('SELECT count(*)::int n FROM examinations');
+    const write = await post(sa, '/controller/exams', { name: 'Should not exist' });
+    expect(write.status).toBe(403);
+    expect(write.text).toContain('read-only access');
+    expect((await query('SELECT count(*)::int n FROM examinations')).rows[0].n).toBe(exams.rows[0].n);
+    expect((await post(sa, '/faculty/questions', { body: 'x' })).status).toBe(403);
+    expect((await sa.agent.get('/printing/papers/1/download')).status).toBe(403);
+    // Student portal has no records of its own for a Super Admin: send them to the registry.
+    const student = await sa.agent.get('/student/exams');
+    expect(student.status).toBe(302);
+    expect(student.headers.location).toBe('/admin/students');
+  });
 });
 
 describe('question paper allocation, review and approval hierarchy', () => {

@@ -18,6 +18,7 @@ Roles: **Super Admin**, **Admin** (with sub-role), **Faculty** (setter), **Revie
 | Read paper content | ✔ | — (metadata only) | own | assigned | own dept | ✔ | ✔ |
 | QP tracking dashboard | ✔ | General, Exam Ops, Auditor | — | — | own dept | ✔ | ✔ |
 | IQAC statistics + CSV export | ✔ | General, Exam Ops, Auditor | — | — | own dept | ✔ | ✔ |
+| View other roles' areas (COE, HOD, Faculty, Reviewer, Printing, Verifier) | read-only: pages open with a banner; writes and secure downloads return 403 | — | — | — | — | — | — |
 | Send pending-action reminders | ✔ | — | — | — | own dept | ✔ | ✔ |
 
 Admin sub-roles (`users.admin_sub_role`): **GENERAL** (users, students, academics, audit, QP tracking/reports), **USER_MANAGER** (users, students), **ACADEMIC_MANAGER** (departments/courses), **EXAM_OPERATIONS** (QP tracking/reports, veto), **AUDITOR** (audit log, QP tracking/reports; read-only). Only a Super Admin can create or modify Admin / Super Admin accounts, reset their passwords, or change sub-roles. Role and sub-role changes apply on the user's next request.
