@@ -99,7 +99,7 @@ router.post('/versions/:versionId/questions/:paperQuestionId/delete', asyncHandl
 router.post('/versions/:versionId/submit', asyncHandler(async (req, res) => {
   try {
     const version = await papers.submitVersion(req.params.versionId, req.session.user.id, req.ip);
-    setFlash(req, 'success', `Version ${version.version_no} submitted for review with a generated PDF.`);
+    setFlash(req, 'success', `Version ${version.version_no} submitted. It is now with the reviewer.`);
     return res.redirect(`/faculty/papers/${version.paper_id}`);
   } catch (e) {
     if (!e.status || e.status >= 500) throw e;
@@ -117,18 +117,6 @@ router.post('/versions/:versionId/save', asyncHandler(async (req, res) => {
     setFlash(req, 'danger', e.message);
   }
   res.redirect(`/faculty/papers/versions/${req.params.versionId}/builder`);
-}));
-
-router.post('/versions/:versionId/finalize', asyncHandler(async (req, res) => {
-  try {
-    const version = await papers.finalizeVersion(req.params.versionId, req.session.user.id, req.ip);
-    setFlash(req, 'success', 'Paper finalized. The controller can now release it for printing.');
-    return res.redirect(`/faculty/papers/${version.paper_id}`);
-  } catch (e) {
-    if (!e.status || e.status >= 500) throw e;
-    setFlash(req, 'danger', e.message);
-    return res.redirect(`/faculty/papers/${req.body.paperId || ''}`);
-  }
 }));
 
 router.get('/versions/:versionId/download', asyncHandler(async (req, res) => {
@@ -155,7 +143,6 @@ router.get('/:paperId', asyncHandler(async (req, res) => {
     isOwner,
     canEdit: isOwner && latest && latest.status === 'DRAFT',
     canRevise: isOwner && latest && latest.status === 'REJECTED',
-    canFinalize: isOwner && latest && latest.status === 'APPROVED' && !latest.is_finalized,
     title: `Set ${detail.paper.set_code} — ${detail.paper.exam_name}`
   });
 }));

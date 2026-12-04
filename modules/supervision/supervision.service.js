@@ -40,10 +40,10 @@ async function overview(departmentId) {
           JOIN courses c ON c.id=e.course_id WHERE c.department_id=$1) AS paper_count,
        (SELECT count(*)::int FROM paper_versions v JOIN question_papers p ON p.id=v.paper_id
           JOIN examinations e ON e.id=p.exam_id JOIN courses c ON c.id=e.course_id
-         WHERE c.department_id=$1 AND v.status='SUBMITTED') AS awaiting_head,
+         WHERE c.department_id=$1 AND v.status='PENDING_HOD') AS awaiting_head,
        (SELECT count(*)::int FROM paper_versions v JOIN question_papers p ON p.id=v.paper_id
           JOIN examinations e ON e.id=p.exam_id JOIN courses c ON c.id=e.course_id
-         WHERE c.department_id=$1 AND v.status='APPROVED') AS approved_papers,
+         WHERE c.department_id=$1 AND v.status='RELEASED_FOR_PRINTING') AS approved_papers,
        (SELECT count(*)::int FROM paper_versions v JOIN question_papers p ON p.id=v.paper_id
           JOIN examinations e ON e.id=p.exam_id JOIN courses c ON c.id=e.course_id
          WHERE c.department_id=$1 AND v.status='REJECTED') AS rejected_papers,

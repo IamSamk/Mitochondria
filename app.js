@@ -9,6 +9,7 @@ const { flash } = require('./middleware/flash.middleware');
 const { requestLogger } = require('./middleware/request-logger.middleware');
 const { navFor } = require('./config/navigation');
 const { ROLE_LABELS, can } = require('./config/permissions');
+const { stageRouter } = require('./modules/approvals/stage-approvals.routes');
 
 const app = express();
 app.set('view engine', 'ejs');
@@ -92,7 +93,8 @@ app.use('/admin/students', require('./modules/students/students.routes'));
 app.use('/admin/academics', require('./modules/academics/academics.routes'));
 app.use('/admin/audit', require('./modules/audit/audit.routes'));
 app.use('/controller/exams', require('./modules/examinations/examinations.routes'));
-app.use('/controller/papers', require('./modules/question-papers/controller.routes'));
+app.use('/controller/papers', stageRouter({ role: 'CONTROLLER', status: 'PENDING_COE', basePath: '/controller/papers', title: 'Paper Approvals (COE)' }));
+app.use('/dean/papers', stageRouter({ role: 'DEAN', status: 'PENDING_DEAN', basePath: '/dean/papers', title: 'Paper Approvals (Dean)' }));
 app.use('/controller/scripts', require('./modules/answer-scripts/answer-scripts.routes'));
 app.use('/controller/marks', require('./modules/evaluations/controller.routes'));
 app.use('/controller/results', require('./modules/results/results.routes'));

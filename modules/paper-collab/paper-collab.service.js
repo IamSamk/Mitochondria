@@ -100,10 +100,12 @@ async function setDownloadPassword(paperId, user, password, ip) {
 
 function roleMayDownload(role, status, sameDepartment) {
   if (isAdminRole(role)) return true;
+  // Each approval stage can read a paper from the moment it reaches that stage.
   if (role === 'REVIEWER') {
-    return ['SUBMITTED', 'UNDER_REVIEW', 'APPROVED', 'REJECTED', 'RELEASED_FOR_PRINTING'].includes(status);
+    return ['UNDER_REVIEW', 'PENDING_HOD', 'PENDING_COE', 'PENDING_DEAN', 'APPROVED', 'REJECTED', 'RELEASED_FOR_PRINTING'].includes(status);
   }
-  if (role === 'CONTROLLER') return ['APPROVED', 'RELEASED_FOR_PRINTING'].includes(status);
+  if (role === 'CONTROLLER') return ['PENDING_COE', 'PENDING_DEAN', 'APPROVED', 'RELEASED_FOR_PRINTING'].includes(status);
+  if (role === 'DEAN') return ['PENDING_DEAN', 'APPROVED', 'RELEASED_FOR_PRINTING'].includes(status);
   if (role === 'PRINTING') return status === 'RELEASED_FOR_PRINTING';
   if (role === 'SUBJECT_HEAD' || role === 'DEPARTMENT_HEAD') {
     // Heads supervise papers once they leave the teacher's draft.
@@ -173,7 +175,7 @@ async function assertCommentAccess(paperId, user) {
     String(ctx.department_id) === String(paper.department_id));
   const allowed = isAdminRole(role) || owner ||
     ((role === 'SUBJECT_HEAD' || role === 'DEPARTMENT_HEAD') && sameDepartment) ||
-    role === 'REVIEWER' || role === 'CONTROLLER';
+    role === 'REVIEWER' || role === 'CONTROLLER' || role === 'DEAN';
   if (!allowed) throw new ForbiddenError('You cannot comment on this paper. Only staff involved with this paper can comment.');
   return paper;
 }

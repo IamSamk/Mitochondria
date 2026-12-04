@@ -1,0 +1,33 @@
+<%#
+  Decisions recorded on a builder paper version, oldest first, labelled by stage.
+  Locals: approvals (rows with decision, comments, decided_at, reviewer_name, reviewer_role),
+          headReviews (legacy subject-head decisions, optional).
+%>
+<%
+  const trailStage = { REVIEWER: 'Reviewer', DEPARTMENT_HEAD: 'HOD', CONTROLLER: 'COE', DEAN: 'Dean', SUBJECT_HEAD: 'Subject head' };
+  const trailRows = [];
+  (headReviews || []).forEach(function (h) {
+    trailRows.push({ stage: 'Subject head', approved: h.decision === 'APPROVED', comments: h.comments, at: h.decided_at, by: h.head_name });
+  });
+  (approvals || []).forEach(function (a) {
+    trailRows.push({ stage: trailStage[a.reviewer_role] || 'Reviewer', approved: a.decision === 'APPROVED', comments: a.comments, at: a.decided_at, by: a.reviewer_name });
+  });
+  trailRows.sort(function (x, y) { return new Date(x.at) - new Date(y.at); });
+%>
+<% if (trailRows.length) { %>
+  <% trailRows.forEach(function (r) { %>
+    <div class="border rounded p-2 mb-2">
+      <div class="d-flex justify-content-between">
+        <span>
+          <span class="fw-semibold small me-1"><%= r.stage %></span>
+          <span class="badge text-bg-<%= r.approved ? 'success' : 'danger' %>"><%= r.approved ? 'APPROVED' : 'REJECTED' %></span>
+        </span>
+        <span class="text-muted small"><%= new Date(r.at).toISOString().slice(0, 16).replace('T', ' ') %> UTC</span>
+      </div>
+      <div class="small mt-1">By <%= r.by %></div>
+      <% if (r.comments) { %><div class="small mt-1"><%= r.comments %></div><% } %>
+    </div>
+  <% }); %>
+<% } else { %>
+  <p class="text-muted mb-0">No decisions recorded yet.</p>
+<% } %>

@@ -1,0 +1,37 @@
+<%#
+  Approval chain tracker for a builder paper: Setter -> Reviewer -> HOD -> COE -> Dean -> Printing.
+  Locals: status (paper_versions.status), approvals (rows with decision + reviewer_role).
+%>
+<%
+  const stageSteps = ['Setter', 'Reviewer', 'HOD', 'COE', 'Dean', 'Printing'];
+  const stageAt = { DRAFT: 0, SUBMITTED: 1, UNDER_REVIEW: 1, PENDING_HOD: 2, PENDING_COE: 3, PENDING_DEAN: 4, APPROVED: 5, RELEASED_FOR_PRINTING: 6 };
+  const stageOfRole = { REVIEWER: 1, SUBJECT_HEAD: 1, DEPARTMENT_HEAD: 2, CONTROLLER: 3, DEAN: 4 };
+  let current = stageAt[status] !== undefined ? stageAt[status] : 0;
+  let rejectedAt = -1;
+  if (status === 'REJECTED') {
+    const lastReject = (approvals || []).filter(function (a) { return a.decision === 'REJECTED'; }).pop();
+    rejectedAt = lastReject && stageOfRole[lastReject.reviewer_role] !== undefined ? stageOfRole[lastReject.reviewer_role] : 1;
+    current = rejectedAt;
+  }
+%>
+<div class="card mb-3">
+  <div class="card-body py-3">
+    <div class="d-flex flex-wrap align-items-center gap-2">
+      <% stageSteps.forEach(function (label, i) {
+           let tone = 'light border text-muted'; let note = '';
+           if (rejectedAt === i) { tone = 'danger'; note = 'Rejected'; }
+           else if (i < current || status === 'RELEASED_FOR_PRINTING') { tone = 'success'; note = i === 5 ? 'Released' : 'Done'; }
+           else if (i === current) { tone = 'warning'; note = i === 0 ? 'Drafting' : (i === 5 ? 'Ready' : 'Waiting'); }
+      %>
+        <div class="text-center" style="min-width: 88px">
+          <span class="badge rounded-pill text-bg-<%= tone %> px-3 py-2"><%= i + 1 %>. <%= label %></span>
+          <div class="small text-muted mt-1"><%= note || '—' %></div>
+        </div>
+        <% if (i < stageSteps.length - 1) { %><span class="text-muted pb-3" aria-hidden="true">&rarr;</span><% } %>
+      <% }); %>
+    </div>
+    <% if (status === 'REJECTED') { %>
+      <div class="small text-danger mt-2">Rejected at the <%= stageSteps[rejectedAt] %> step. The setter revises it as a new version, which goes through the chain again.</div>
+    <% } %>
+  </div>
+</div>

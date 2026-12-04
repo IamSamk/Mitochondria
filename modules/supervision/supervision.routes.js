@@ -11,7 +11,6 @@ const router = express.Router();
 router.use(requireAuth, requireRole('SUBJECT_HEAD', 'DEPARTMENT_HEAD'));
 
 const errorsOf = (req) => validationResult(req).array().map((e) => e.msg);
-const VETOABLE = ['SUBMITTED', 'UNDER_REVIEW', 'APPROVED'];
 
 router.get('/papers', asyncHandler(async (req, res) => {
   const departmentId = await supervision.userDepartmentId(req.session.user.id);
@@ -25,12 +24,12 @@ router.get('/papers/:paperId', asyncHandler(async (req, res, next) => {
     const detail = await supervision.paperDetail(req.params.paperId, departmentId);
     const latest = detail.latest;
     const own = latest && Number(detail.paper.created_by) === Number(req.session.user.id);
-    const isSubjectHead = req.session.user.role === 'SUBJECT_HEAD';
+    const isHod = req.session.user.role === 'DEPARTMENT_HEAD';
     res.render('supervision/paper-detail', {
       ...detail,
-      isSubjectHead,
-      canApprove: Boolean(isSubjectHead && latest && latest.status === 'SUBMITTED' && !own),
-      canVeto: Boolean(isSubjectHead && latest && VETOABLE.includes(latest.status) && !own),
+      isHod,
+      // HOD is the third step: Setter -> Reviewer -> HOD -> COE -> Dean.
+      canDecide: Boolean(isHod && latest && latest.status === 'PENDING_HOD' && !own),
       title: `Set ${detail.paper.set_code} — ${detail.paper.exam_name}`
     });
   } catch (e) {
@@ -40,8 +39,8 @@ router.get('/papers/:paperId', asyncHandler(async (req, res, next) => {
   }
 }));
 
-router.post('/papers/:versionId/head-review', [
-  body('decision').isIn(['APPROVED', 'VETOED']).withMessage('Choose approve or veto'),
+router.post('/papers/:versionId/decision', [
+  body('decision').isIn(['APPROVED', 'REJECTED']).withMessage('Choose approve or reject'),
   body('comments').optional({ values: 'falsy' }).trim().isLength({ max: 5000 })
 ], asyncHandler(async (req, res, next) => {
   if (!validationResult(req).isEmpty()) {
@@ -49,11 +48,11 @@ router.post('/papers/:versionId/head-review', [
     return res.redirect(req.get('referer') || '/head/papers');
   }
   try {
-    const version = await papers.headReviewVersion(
-      req.params.versionId, req.session.user.id, req.body.decision, req.body.comments, req.ip);
+    const version = await papers.decideStage(
+      req.params.versionId, req.session.user, req.body.decision, req.body.comments, req.ip);
     setFlash(req, 'success', req.body.decision === 'APPROVED'
-      ? 'Head approval recorded. The paper is now in the reviewer queue.'
-      : 'Veto recorded. The paper is back with the subject teacher for revision.');
+      ? 'HOD approval recorded. The paper is now with the COE.'
+      : 'Paper rejected. It is back with the setter, who can start a new version.');
     return res.redirect(`/head/papers/${version.paper_id}`);
   } catch (e) {
     if (!e.status || e.status >= 500) return next(e);

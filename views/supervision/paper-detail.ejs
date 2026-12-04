@@ -4,7 +4,7 @@
 <div class="d-flex justify-content-between align-items-start mb-3">
   <div>
     <h1 class="h3 mb-1"><%= paper.exam_name %> — Set <%= paper.set_code %></h1>
-    <p class="text-muted mb-0"><%= paper.course_code %> — <%= paper.course_title %> &middot; <%= String(paper.exam_date).slice(0, 10) %> &middot; teacher <%= paper.teacher_name %></p>
+    <p class="text-muted mb-0"><%= paper.course_code %> — <%= paper.course_title %> &middot; <%= String(paper.exam_date).slice(0, 10) %> &middot; setter <%= paper.teacher_name || (latest && latest.created_by_name) || '—' %></p>
   </div>
   <div class="d-flex gap-2">
     <a class="btn btn-outline-secondary" href="/head/papers">Back</a>
@@ -13,13 +13,13 @@
 </div>
 
 <% if (latest) { %>
+  <%- include('../partials/paper-stages', { status: latest.status, approvals: approvals }) %>
   <div class="card mb-4">
     <div class="card-header d-flex justify-content-between align-items-center">
       <span class="fw-semibold">Latest version — v<%= latest.version_no %></span>
       <div class="d-flex gap-2 align-items-center">
-        <% const tone = { DRAFT: 'secondary', SUBMITTED: 'warning', UNDER_REVIEW: 'info', REJECTED: 'danger', APPROVED: 'success', RELEASED_FOR_PRINTING: 'primary' }[latest.status] || 'secondary'; %>
+        <% const tone = { DRAFT: 'secondary', UNDER_REVIEW: 'info', PENDING_HOD: 'warning', PENDING_COE: 'dark', PENDING_DEAN: 'dark', REJECTED: 'danger', APPROVED: 'success', RELEASED_FOR_PRINTING: 'primary' }[latest.status] || 'secondary'; %>
         <span class="badge text-bg-<%= tone %>"><%= latest.status.replaceAll('_', ' ') %></span>
-        <% if (latest.is_finalized) { %><span class="badge text-bg-success">teacher finalized</span><% } %>
       </div>
     </div>
     <div class="card-body">
@@ -30,18 +30,20 @@
         <div class="col-md-3"><div class="text-muted small">Approved</div><div class="fs-5 small"><%= latest.approved_at ? new Date(latest.approved_at).toISOString().slice(0, 16).replace('T', ' ') : '—' %></div></div>
       </div>
 
-      <% if (latest.status === 'SUBMITTED') { %>
-        <div class="alert alert-warning mb-0">This paper is waiting for your decision. Approve it to send it to the reviewer, or veto it with comments.</div>
+      <% if (latest.status === 'PENDING_HOD') { %>
+        <div class="alert alert-warning mb-0">The reviewer approved this paper. It is waiting for the HOD<%= isHod ? ' (you)' : '' %> to approve it for the COE, or reject it with comments.</div>
       <% } else if (latest.status === 'UNDER_REVIEW') { %>
-        <div class="alert alert-info mb-0">You approved this paper; it is now with the reviewer. You can still veto if something is wrong.</div>
-      <% } else if (latest.status === 'APPROVED') { %>
-        <div class="alert alert-success mb-0">Reviewer approved. Teacher finalization: <strong><%= latest.is_finalized ? 'done' : 'pending' %></strong>. You can still veto this paper.</div>
+        <div class="alert alert-info mb-0">This paper is with the reviewer. It reaches the HOD once the reviewer approves it.</div>
+      <% } else if (latest.status === 'PENDING_COE') { %>
+        <div class="alert alert-info mb-0">HOD approved. The paper is now with the COE.</div>
+      <% } else if (latest.status === 'PENDING_DEAN') { %>
+        <div class="alert alert-info mb-0">COE approved. The paper is waiting for the Dean's final approval.</div>
       <% } else if (latest.status === 'REJECTED') { %>
-        <div class="alert alert-danger mb-0">This version is rejected. The teacher can revise and resubmit.</div>
+        <div class="alert alert-danger mb-0">This version was rejected. The setter can revise it as a new version.</div>
       <% } else if (latest.status === 'RELEASED_FOR_PRINTING') { %>
-        <div class="alert alert-primary mb-0">This paper has been released for printing.</div>
+        <div class="alert alert-primary mb-0">The Dean gave final approval. This paper is released for printing.</div>
       <% } else { %>
-        <div class="alert alert-secondary mb-0">This is still a teacher draft.</div>
+        <div class="alert alert-secondary mb-0">This is still the setter's draft.</div>
       <% } %>
 
       <% if (questions.length) { %>
@@ -73,63 +75,32 @@
     <div class="card">
       <div class="card-header fw-semibold">Review trail</div>
       <div class="card-body">
-        <% if (headReviews.length) { %>
-          <div class="small text-muted mb-1">Subject head</div>
-          <% headReviews.forEach(function (h) { %>
-            <div class="border rounded p-2 mb-2">
-              <div class="d-flex justify-content-between">
-                <span class="badge text-bg-<%= h.decision === 'APPROVED' ? 'info' : 'danger' %>"><%= h.decision === 'APPROVED' ? 'HEAD APPROVED' : 'VETOED' %></span>
-                <span class="text-muted small"><%= new Date(h.decided_at).toISOString().slice(0, 16).replace('T', ' ') %></span>
-              </div>
-              <div class="small mt-1">By <%= h.head_name %></div>
-              <% if (h.comments) { %><div class="small mt-1"><%= h.comments %></div><% } %>
-            </div>
-          <% }); %>
-        <% } %>
-        <% if (approvals.length) { %>
-          <div class="small text-muted mb-1">Reviewer</div>
-          <% approvals.forEach(function (a) { %>
-            <div class="border rounded p-2 mb-2">
-              <div class="d-flex justify-content-between">
-                <span class="badge text-bg-<%= a.decision === 'APPROVED' ? 'success' : 'danger' %>"><%= a.decision %></span>
-                <span class="text-muted small"><%= new Date(a.decided_at).toISOString().slice(0, 16).replace('T', ' ') %></span>
-              </div>
-              <div class="small mt-1">By <%= a.reviewer_name %></div>
-              <% if (a.comments) { %><div class="small mt-1"><%= a.comments %></div><% } %>
-            </div>
-          <% }); %>
-        <% } %>
-        <% if (!headReviews.length && !approvals.length) { %><p class="text-muted mb-0">No decisions recorded yet.</p><% } %>
+        <%- include('../partials/paper-trail', { approvals: approvals, headReviews: headReviews }) %>
       </div>
     </div>
   </div>
 
   <div class="col-lg-5">
     <div class="card">
-      <div class="card-header fw-semibold"><%= isSubjectHead ? 'Your decision' : 'Head decision' %></div>
+      <div class="card-header fw-semibold">HOD decision</div>
       <div class="card-body">
-        <% if (latest && (canApprove || canVeto)) { %>
-          <form method="post" action="/head/papers/<%= latest.id %>/head-review">
+        <% if (latest && canDecide) { %>
+          <form method="post" action="/head/papers/<%= latest.id %>/decision">
             <input type="hidden" name="_csrf" value="<%= csrfToken %>">
             <div class="mb-3">
-              <label class="form-label" for="headComments">Comments</label>
-              <textarea class="form-control" id="headComments" name="comments" rows="4" maxlength="5000"
-                        placeholder="Required when vetoing; helpful when approving."></textarea>
+              <label class="form-label" for="hodComments">Comments</label>
+              <textarea class="form-control" id="hodComments" name="comments" rows="4" maxlength="5000"
+                        placeholder="Required when rejecting; helpful when approving."></textarea>
             </div>
-            <% if (canApprove) { %>
-              <button class="btn btn-success w-100 mb-2" type="submit" name="decision" value="APPROVED">Approve into reviewer queue</button>
-            <% } %>
-            <% if (canVeto) { %>
-              <button class="btn btn-outline-danger w-100" type="submit" name="decision" value="VETOED">Veto paper</button>
-            <% } %>
+            <button class="btn btn-success w-100 mb-2" type="submit" name="decision" value="APPROVED">Approve and forward to COE</button>
+            <button class="btn btn-outline-danger w-100" type="submit" name="decision" value="REJECTED">Reject with comments</button>
           </form>
         <% } else { %>
           <p class="text-muted mb-0">
-            <% if (!isSubjectHead) { %>
-              Department-head supervision is read-only. The subject head records the approval or veto; you can still join the discussion below.
-            <% } else { %>
-              No head decision is available for this version.
-            <% } %>
+            <% if (!isHod) { %>The HOD approves or rejects papers at this step. You can follow the paper and join the discussion below.
+            <% } else if (latest && latest.status === 'UNDER_REVIEW') { %>Waiting for the reviewer. You can decide once the reviewer approves it.
+            <% } else if (latest && ['PENDING_COE', 'PENDING_DEAN', 'RELEASED_FOR_PRINTING'].includes(latest.status)) { %>You have already approved this paper. The tracker above shows where it is now.
+            <% } else { %>No HOD decision is needed for this version right now.<% } %>
           </p>
         <% } %>
       </div>

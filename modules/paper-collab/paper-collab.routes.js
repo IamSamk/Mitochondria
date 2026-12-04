@@ -22,6 +22,8 @@ function fallbackFor(req, paperId) {
   if (role === 'FACULTY') return `/faculty/papers/${paperId}`;
   if (role === 'SUBJECT_HEAD' || role === 'DEPARTMENT_HEAD') return `/head/papers/${paperId}`;
   if (role === 'REVIEWER') return `/reviewer/papers/${paperId}`;
+  if (role === 'CONTROLLER') return '/controller/papers';
+  if (role === 'DEAN') return '/dean/papers';
   return '/dashboard';
 }
 

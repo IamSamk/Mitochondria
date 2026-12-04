@@ -75,11 +75,11 @@
               </form>
               <form method="post" action="/faculty/papers/versions/<%= version.id %>/submit">
                 <input type="hidden" name="_csrf" value="<%= csrfToken %>">
-                <button class="btn btn-success" type="submit">Submit for head approval</button>
+                <button class="btn btn-success" type="submit">Submit for review</button>
               </form>
             </div>
           </div>
-          <div class="small text-muted mt-2">Saved drafts stay editable. You can save as many times as you need; submission sends the paper to the subject head before it reaches the reviewer.</div>
+          <div class="small text-muted mt-2">Saved drafts stay editable. You can save as many times as you need; submission sends the paper to the reviewer, then the HOD, COE and Dean.</div>
         </div>
       <% } %>
     </div>

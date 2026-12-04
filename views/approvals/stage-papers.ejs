@@ -1,0 +1,55 @@
+<%- include('../partials/header') %>
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <div>
+    <h1 class="h3 mb-1"><%= title %></h1>
+    <p class="text-muted mb-0">Setter &rarr; Reviewer &rarr; HOD &rarr; COE &rarr; Dean. Papers reach you once the previous step approves them.</p>
+  </div>
+</div>
+
+<div class="card mb-4">
+  <div class="card-header fw-semibold">Waiting for your approval (<%= pending.length %>)</div>
+  <div class="table-responsive">
+    <table class="table table-hover align-middle mb-0">
+      <thead><tr><th>Exam</th><th>Course</th><th>Dept</th><th>Set</th><th>Marks</th><th>Setter</th><th>Reached you</th><th></th></tr></thead>
+      <tbody>
+      <% pending.forEach(function (p) { %>
+        <tr>
+          <td><div class="fw-semibold"><%= p.exam_name %></div><div class="small text-muted"><%= String(p.exam_date).slice(0, 10) %></div></td>
+          <td><%= p.course_code %></td>
+          <td><%= p.department_code %></td>
+          <td><span class="badge text-bg-dark">Set <%= p.set_code %></span> v<%= p.version_no %></td>
+          <td><%= Number(p.total_marks) %> / <%= Number(p.max_marks) %></td>
+          <td><%= p.submitted_by %></td>
+          <td class="text-nowrap"><%= p.last_decision_at ? new Date(p.last_decision_at).toISOString().slice(0, 16).replace('T', ' ') : '—' %></td>
+          <td class="text-end"><a class="btn btn-sm btn-primary" href="<%= basePath %>/<%= p.id %>">Review</a></td>
+        </tr>
+      <% }); %>
+      <% if (!pending.length) { %><tr><td colspan="8" class="text-center text-muted py-4">Nothing is waiting for <%= stage.label %> approval.</td></tr><% } %>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-header fw-semibold">Released for printing</div>
+  <div class="table-responsive">
+    <table class="table mb-0 align-middle">
+      <thead><tr><th>Exam</th><th>Course</th><th>Set</th><th>Marks</th><th>Released</th><th>By</th><th></th></tr></thead>
+      <tbody>
+      <% released.forEach(function (r) { %>
+        <tr>
+          <td><%= r.exam_name %></td>
+          <td><%= r.course_code %></td>
+          <td>Set <%= r.set_code %> v<%= r.version_no %></td>
+          <td><%= Number(r.total_marks) %> / <%= Number(r.max_marks) %></td>
+          <td class="text-nowrap"><%= new Date(r.released_at).toISOString().slice(0, 16).replace('T', ' ') %></td>
+          <td><%= r.released_by %></td>
+          <td class="text-end"><a class="btn btn-sm btn-outline-secondary" href="<%= basePath %>/<%= r.id %>">Open</a></td>
+        </tr>
+      <% }); %>
+      <% if (!released.length) { %><tr><td colspan="7" class="text-center text-muted py-3">No papers released yet.</td></tr><% } %>
+      </tbody>
+    </table>
+  </div>
+</div>
+<%- include('../partials/footer') %>

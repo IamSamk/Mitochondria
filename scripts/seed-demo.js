@@ -225,12 +225,14 @@ async function buildPaper(faculty, examId, setCode, questionIds, sections = ['Se
 }
 
 const submitPaper = (f, v) => post(f, `/faculty/papers/versions/${v}/submit`);
-const headReview = (h, v, decision, comments) => post(h, `/head/papers/${v}/head-review`, { decision, comments });
+// Builder papers go Setter -> Reviewer -> HOD -> COE -> Dean; the Dean's approval releases them.
 // The page after a rejection permanently shows "was rejected" in red; that is expected there.
-const reviewerDecision = (r, v, decision, comments) => post(r, `/reviewer/papers/${v}/decision`, { decision, comments },
+const stageDecision = (base) => (u, v, decision, comments) => post(u, `${base}/${v}/decision`, { decision, comments },
   decision === 'REJECTED' ? /was rejected/ : null);
-const finalizePaper = (f, v, paperId) => post(f, `/faculty/papers/versions/${v}/finalize`, { paperId });
-const releasePaper = (c, v, note) => post(c, `/controller/papers/${v}/release`, { note });
+const reviewerDecision = stageDecision('/reviewer/papers');
+const hodDecision = stageDecision('/head/papers');
+const coeDecision = stageDecision('/controller/papers');
+const deanDecision = stageDecision('/dean/papers');
 
 async function markEvaluation(faculty, evaluationId, versionId, fraction, action, remarks) {
   const pqs = (await query('SELECT id, marks FROM paper_questions WHERE version_id=$1 ORDER BY position', [versionId])).rows;
@@ -268,6 +270,7 @@ async function seedDemo({ log = console.log } = {}) {
   const emails = [
     'admin@college.test', 'controller@college.test', 'reviewer@college.test', 'printing@college.test',
     'verifier@college.test', 'subjecthead@college.test', 'subjecthead.ece@college.test',
+    'depthead@college.test', 'dean@college.test',
     'faculty1@college.test', 'faculty2@college.test', 'faculty3@college.test', 'faculty4@college.test',
     'faculty5@college.test', 'faculty6@college.test',
     'student1@college.test', 'student2@college.test', 'student3@college.test'
@@ -278,6 +281,8 @@ async function seedDemo({ log = console.log } = {}) {
   const reviewer = s['reviewer@college.test'];
   const verifier = s['verifier@college.test'];
   const head = s['subjecthead@college.test'];
+  const hodCse = s['depthead@college.test'];
+  const deanUser = s['dean@college.test'];
   const f1 = s['faculty1@college.test'];
   const f2 = s['faculty2@college.test'];
   const f3 = s['faculty3@college.test'];
@@ -301,10 +306,10 @@ async function seedDemo({ log = console.log } = {}) {
   const pA = await buildPaper(f1, examA, 'A', paper20('CS101'));
   await post(f1, `/faculty/papers/versions/${pA.versionId}/save`);
   await submitPaper(f1, pA.versionId);
-  await headReview(head, pA.versionId, 'APPROVED', 'Coverage across units 1-3 is balanced.');
   await reviewerDecision(reviewer, pA.versionId, 'APPROVED', 'Clear wording; marks add up.');
-  await finalizePaper(f1, pA.versionId, pA.paperId);
-  await releasePaper(controller, pA.versionId, 'Print 60 copies for Hall A and Hall B.');
+  await hodDecision(hodCse, pA.versionId, 'APPROVED', 'Coverage across units 1-3 is balanced.');
+  await coeDecision(controller, pA.versionId, 'APPROVED', 'Print 60 copies for Hall A and Hall B.');
+  await deanDecision(deanUser, pA.versionId, 'APPROVED', 'Final approval.');
   await advanceExam(controller, examA, 'CONDUCTED', 'EVALUATION');
 
   // A teacher from another course tries to download the paper: refused, logged, 15-min freeze.
@@ -375,31 +380,31 @@ async function seedDemo({ log = console.log } = {}) {
     { examType: 'MIDTERM', examDate: '2026-11-28', maxMarks: 20, deadlines: true });
   await advanceExam(controller, examB, 'PAPER_PREPARATION');
   const bA = await buildPaper(f2, examB, 'A', paper20('CS102'));
-  await submitPaper(f2, bA.versionId);
-  await headReview(head, bA.versionId, 'APPROVED', 'Good spread of SQL and theory.'); // -> reviewer queue
+  await submitPaper(f2, bA.versionId); // -> reviewer queue
   const bB = await buildPaper(f2, examB, 'B', paper20('CS102'));
-  await submitPaper(f2, bB.versionId); // -> subject head queue
+  await submitPaper(f2, bB.versionId);
+  await reviewerDecision(reviewer, bB.versionId, 'APPROVED', 'Good spread of SQL and theory.'); // -> HOD queue
   const bC = await buildPaper(f2, examB, 'C', paper20('CS102'));
   await submitPaper(f2, bC.versionId);
-  await headReview(head, bC.versionId, 'APPROVED', 'Fine from the department side.');
-  await reviewerDecision(reviewer, bC.versionId, 'REJECTED', 'Set C repeats Set A word for word. Replace at least two questions.');
+  await reviewerDecision(reviewer, bC.versionId, 'APPROVED', 'Wording is fine.');
+  await hodDecision(hodCse, bC.versionId, 'REJECTED', 'Set C repeats Set A word for word. Replace at least two questions.');
   await post(f2, `/papers/${bC.paperId}/comments`, { body: 'Will swap Q3 and Q5 for new questions in the revision.', returnTo: `/faculty/papers/${bC.paperId}` });
   await post(head, `/papers/${bC.paperId}/comments`, { body: 'Consider the two-phase locking question from the bank for Q5.', returnTo: `/head/papers/${bC.paperId}` });
   const revC = await post(f2, `/faculty/papers/${bC.paperId}/revisions`);
   const bC2 = idFrom(revC.headers.location, /\/versions\/(\d+)\/builder$/);
   await post(f2, `/faculty/papers/versions/${bC2}/save`); // revision left as a draft for the tester
 
-  // C. CS201 End Sem: approved papers waiting on the teacher and the controller.
-  log('[demo] C. CS201 End Semester: finalize + release queue');
+  // C. CS201 End Sem: papers waiting at the COE and the Dean.
+  log('[demo] C. CS201 End Semester: COE + Dean queues');
   const examC = await createExam(controller, 'CS201', 'CS201 Operating Systems - End Semester 2026',
     { examType: 'FINAL', examDate: '2026-12-08', maxMarks: 20, durationMinutes: 180, deadlines: true });
   await advanceExam(controller, examC, 'PAPER_PREPARATION');
-  for (const [set, finalize] of [['A', false], ['B', true]]) {
+  for (const [set, toDean] of [['A', false], ['B', true]]) {
     const p = await buildPaper(f3, examC, set, paper20('CS201'));
     await submitPaper(f3, p.versionId);
-    await headReview(head, p.versionId, 'APPROVED', 'Approved for review.');
     await reviewerDecision(reviewer, p.versionId, 'APPROVED', 'Approved.');
-    if (finalize) await finalizePaper(f3, p.versionId, p.paperId); // B awaits controller release
+    await hodDecision(hodCse, p.versionId, 'APPROVED', 'Approved for the COE.'); // A waits at the COE
+    if (toDean) await coeDecision(controller, p.versionId, 'APPROVED', 'Schedule fits.'); // B waits at the Dean
   }
 
   // D. CS202 IA1: direct marksheet, seating, invigilation, revaluation. ------
