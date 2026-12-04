@@ -1,0 +1,85 @@
+<%- include('../partials/header') %>
+<nav aria-label="breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="<%= basePath %>">Paper Approvals</a></li><li class="breadcrumb-item active"><%= version.exam_name %> — Set <%= version.set_code %> v<%= version.version_no %></li></ol></nav>
+
+<div class="d-flex justify-content-between align-items-start mb-3">
+  <div>
+    <h1 class="h3 mb-1"><%= version.exam_name %> — Set <%= version.set_code %></h1>
+    <p class="text-muted mb-0"><%= version.course_code %> — <%= version.course_title %> &middot; v<%= version.version_no %> &middot; <%= Number(version.total_marks) %> / <%= Number(version.max_marks) %> marks &middot; setter <%= version.created_by_name %></p>
+  </div>
+  <div class="d-flex gap-2">
+    <a class="btn btn-outline-secondary" href="<%= basePath %>">Back</a>
+    <% if (version.status !== 'REJECTED') { %><a class="btn btn-outline-primary" href="<%= basePath %>/<%= version.id %>/download">Download PDF</a><% } %>
+  </div>
+</div>
+
+<%- include('../partials/paper-stages', { status: version.status, approvals: version.approvals }) %>
+
+<div class="row g-3">
+  <div class="col-lg-8">
+    <div class="card mb-3">
+      <div class="card-header fw-semibold">Paper content</div>
+      <div class="table-responsive">
+        <table class="table align-middle mb-0">
+          <thead><tr><th>Section</th><th>No.</th><th>Question</th><th>Type</th><th class="text-end">Marks</th></tr></thead>
+          <tbody>
+          <% version.questions.forEach(function (q) { %>
+            <tr>
+              <td class="text-nowrap"><%= q.section_title %></td>
+              <td><%= q.display_no %></td>
+              <td>
+                <%= q.body %>
+                <% if (Array.isArray(q.options_json) && q.options_json.length) { %>
+                  <div class="small text-muted mt-1"><% q.options_json.forEach(function (o) { %><div><%= o.label %>. <%= o.body %></div><% }); %></div>
+                <% } %>
+              </td>
+              <td><span class="badge text-bg-light border"><%= q.question_type %></span></td>
+              <td class="text-end"><%= Number(q.marks) %></td>
+            </tr>
+          <% }); %>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header fw-semibold">Review trail</div>
+      <div class="card-body">
+        <%- include('../partials/paper-trail', { approvals: version.approvals, headReviews: version.headReviews }) %>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-4">
+    <div class="card">
+      <div class="card-header fw-semibold"><%= stage.label %> decision</div>
+      <div class="card-body">
+        <% if (canDecide) { %>
+          <form method="post" action="<%= basePath %>/<%= version.id %>/decision">
+            <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+            <div class="mb-3">
+              <label class="form-label" for="comments">Comments</label>
+              <textarea class="form-control" id="comments" name="comments" rows="5" maxlength="5000" placeholder="Required when rejecting; helpful when approving."></textarea>
+            </div>
+            <button class="btn btn-success w-100 mb-2" type="submit" name="decision" value="APPROVED">
+              <%= stage.next === 'RELEASED_FOR_PRINTING' ? 'Give final approval' : 'Approve and forward' %>
+            </button>
+            <button class="btn btn-outline-danger w-100" type="submit" name="decision" value="REJECTED">Reject with comments</button>
+          </form>
+        <% } else { %>
+          <p class="text-muted mb-0">
+            <% if (version.status === 'RELEASED_FOR_PRINTING') { %>This paper has final approval and is released for printing.
+            <% } else if (version.status === 'REJECTED') { %>This version was rejected and is back with the setter.
+            <% } else { %>This paper is not waiting for your decision.<% } %>
+          </p>
+        <% } %>
+      </div>
+    </div>
+  </div>
+</div>
+
+<%- include('../partials/paper-comments', {
+  paperId: version.paper_id, comments: comments,
+  returnTo: basePath + '/' + version.id,
+  versionId: version.id, questions: version.questions
+}) %>
+<%- include('../partials/footer') %>

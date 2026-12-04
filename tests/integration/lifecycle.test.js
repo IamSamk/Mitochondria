@@ -51,6 +51,8 @@ describe('full examination lifecycle through the UI routes', () => {
     const faculty = await signedIn('faculty1@college.test');
     const reviewer = await signedIn('reviewer@college.test');
     const subjectHead = await signedIn('subjecthead@college.test');
+    const hod = await signedIn('depthead@college.test');
+    const dean = await signedIn('dean@college.test');
     const printing = await signedIn('printing@college.test');
     const verifier = await signedIn('verifier@college.test');
 
@@ -104,43 +106,61 @@ describe('full examination lifecycle through the UI routes', () => {
     const submitPaper = await faculty.agent.post(`/faculty/papers/versions/${versionId}/submit`).type('form')
       .send({ _csrf: faculty.csrf });
     expect(submitPaper.status).toBe(302);
-    await expectStatus('paper_versions', versionId, 'SUBMITTED');
+    await expectStatus('paper_versions', versionId, 'UNDER_REVIEW');
     expect((await query('SELECT pdf_path FROM paper_versions WHERE id = $1', [versionId])).rows[0].pdf_path).toBeTruthy();
 
     expectPdf(await faculty.agent.get(`/faculty/papers/versions/${versionId}/download`)
       .buffer(true).parse(binaryParser));
 
-    // --- Subject head approves before the reviewer sees it ---------------
-    expect((await subjectHead.agent.get('/head/papers')).text).toContain(examName);
-    const headApprove = await subjectHead.agent.post(`/head/papers/${versionId}/head-review`).type('form')
-      .send({ _csrf: subjectHead.csrf, decision: 'APPROVED', comments: 'Head approval in integration test.' });
-    expect(headApprove.status).toBe(302);
+    // --- Setter -> Reviewer -> HOD -> COE -> Dean ---------------------
+    // The HOD cannot act before the reviewer has approved.
+    const earlyHod = await hod.agent.post(`/head/papers/${versionId}/decision`).type('form')
+      .send({ _csrf: hod.csrf, decision: 'APPROVED' });
+    expect(earlyHod.status).toBe(302);
     await expectStatus('paper_versions', versionId, 'UNDER_REVIEW');
 
-    // --- Reviewer approves, teacher finalizes, controller releases ------
     expect((await reviewer.agent.get('/reviewer/papers')).text).toContain(examName);
     expectPdf(await reviewer.agent.get(`/reviewer/papers/${versionId}/download`)
       .buffer(true).parse(binaryParser));
     const approve = await reviewer.agent.post(`/reviewer/papers/${versionId}/decision`).type('form')
       .send({ _csrf: reviewer.csrf, decision: 'APPROVED', comments: 'Approved in integration test.' });
     expect(approve.status).toBe(302);
-    await expectStatus('paper_versions', versionId, 'APPROVED');
+    await expectStatus('paper_versions', versionId, 'PENDING_HOD');
 
-    // Releasing before the teacher finalizes must be refused.
-    const earlyRelease = await controller.agent.post(`/controller/papers/${versionId}/release`).type('form')
-      .send({ _csrf: controller.csrf, note: 'Too early' });
-    expect(earlyRelease.status).toBe(302);
-    await expectStatus('paper_versions', versionId, 'APPROVED');
+    // The subject head only supervises; the HOD decides.
+    const subjectHeadTry = await subjectHead.agent.post(`/head/papers/${versionId}/decision`).type('form')
+      .send({ _csrf: subjectHead.csrf, decision: 'APPROVED' });
+    expect(subjectHeadTry.status).toBe(302);
+    await expectStatus('paper_versions', versionId, 'PENDING_HOD');
 
-    const finalizePaper = await faculty.agent.post(`/faculty/papers/versions/${versionId}/finalize`).type('form')
-      .send({ _csrf: faculty.csrf, paperId });
-    expect(finalizePaper.status).toBe(302);
-    expect((await query('SELECT is_finalized FROM paper_versions WHERE id = $1', [versionId])).rows[0].is_finalized).toBe(true);
+    const hodPage = await hod.agent.get(`/head/papers/${paperId}`);
+    expect(hodPage.text).toContain('Approve and forward to COE');
+    expect((await hod.agent.post(`/head/papers/${versionId}/decision`).type('form')
+      .send({ _csrf: hod.csrf, decision: 'APPROVED', comments: 'HOD approval.' })).status).toBe(302);
+    await expectStatus('paper_versions', versionId, 'PENDING_COE');
 
-    const release = await controller.agent.post(`/controller/papers/${versionId}/release`).type('form')
-      .send({ _csrf: controller.csrf, note: 'Integration release' });
-    expect(release.status).toBe(302);
+    // The Dean cannot skip the COE.
+    expect((await dean.agent.post(`/dean/papers/${versionId}/decision`).type('form')
+      .send({ _csrf: dean.csrf, decision: 'APPROVED' })).status).toBe(302);
+    await expectStatus('paper_versions', versionId, 'PENDING_COE');
+
+    expect((await controller.agent.get('/controller/papers')).text).toContain(examName);
+    expect((await controller.agent.post(`/controller/papers/${versionId}/decision`).type('form')
+      .send({ _csrf: controller.csrf, decision: 'APPROVED', comments: 'COE approval.' })).status).toBe(302);
+    await expectStatus('paper_versions', versionId, 'PENDING_DEAN');
+
+    expect((await dean.agent.get('/dean/papers')).text).toContain(examName);
+    expect((await dean.agent.post(`/dean/papers/${versionId}/decision`).type('form')
+      .send({ _csrf: dean.csrf, decision: 'APPROVED', comments: 'Final approval.' })).status).toBe(302);
     await expectStatus('paper_versions', versionId, 'RELEASED_FOR_PRINTING');
+    const trail = (await query(
+      `SELECT r.code FROM paper_approvals a JOIN users u ON u.id=a.reviewer_id JOIN roles r ON r.id=u.role_id
+        WHERE a.version_id=$1 ORDER BY a.decided_at`, [versionId])).rows.map((r) => r.code);
+    expect(trail).toEqual(['REVIEWER', 'DEPARTMENT_HEAD', 'CONTROLLER', 'DEAN']);
+    const setterNotes = (await query(
+      `SELECT type FROM notifications WHERE user_id=$1 AND type='PAPER_RELEASED' AND link=$2`,
+      [facultyUser.id, `/faculty/papers/${paperId}`])).rows;
+    expect(setterNotes.length).toBeGreaterThan(0);
     expect((await printing.agent.get('/printing/papers')).text).toContain(examName);
     expectPdf(await printing.agent.get(`/printing/papers/${versionId}/download`)
       .buffer(true).parse(binaryParser));
@@ -266,12 +286,19 @@ describe('full examination lifecycle through the UI routes', () => {
       .send({ _csrf: faculty.csrf, questionId: question.id, sectionTitle: 'Section A' })).status).toBe(302);
     expect((await faculty.agent.post(`/faculty/papers/versions/${versionB1}/submit`).type('form')
       .send({ _csrf: faculty.csrf })).status).toBe(302);
-    await expectStatus('paper_versions', versionB1, 'SUBMITTED');
-    expect((await subjectHead.agent.post(`/head/papers/${versionB1}/head-review`).type('form')
-      .send({ _csrf: subjectHead.csrf, decision: 'APPROVED', comments: 'Head approved set B.' })).status).toBe(302);
+    await expectStatus('paper_versions', versionB1, 'UNDER_REVIEW');
+    expect((await reviewer.agent.post(`/reviewer/papers/${versionB1}/decision`).type('form')
+      .send({ _csrf: reviewer.csrf, decision: 'APPROVED' })).status).toBe(302);
+    expect((await hod.agent.post(`/head/papers/${versionB1}/decision`).type('form')
+      .send({ _csrf: hod.csrf, decision: 'APPROVED' })).status).toBe(302);
+    await expectStatus('paper_versions', versionB1, 'PENDING_COE');
 
-    const reject = await reviewer.agent.post(`/reviewer/papers/${versionB1}/decision`).type('form')
-      .send({ _csrf: reviewer.csrf, decision: 'REJECTED', comments: 'Tighten the wording.' });
+    // A rejection needs comments, and can happen at any step (here: the COE).
+    expect((await controller.agent.post(`/controller/papers/${versionB1}/decision`).type('form')
+      .send({ _csrf: controller.csrf, decision: 'REJECTED', comments: '' })).status).toBe(302);
+    await expectStatus('paper_versions', versionB1, 'PENDING_COE');
+    const reject = await controller.agent.post(`/controller/papers/${versionB1}/decision`).type('form')
+      .send({ _csrf: controller.csrf, decision: 'REJECTED', comments: 'Tighten the wording.' });
     expect(reject.status).toBe(302);
     await expectStatus('paper_versions', versionB1, 'REJECTED');
 
@@ -279,6 +306,8 @@ describe('full examination lifecycle through the UI routes', () => {
     const paperBPage = await faculty.agent.get(`/faculty/papers/${paperBRow.paper_id}`);
     expect(paperBPage.status).toBe(200);
     expect(paperBPage.text).toContain('Start new version');
+    expect(paperBPage.text).toContain('Rejected at the COE step');
+    expect(paperBPage.text).toContain('Tighten the wording.');
 
     const revision = await faculty.agent.post(`/faculty/papers/${paperBRow.paper_id}/revisions`).type('form')
       .send({ _csrf: faculty.csrf });
@@ -288,14 +317,16 @@ describe('full examination lifecycle through the UI routes', () => {
       .toContain(questionBody);
     expect((await faculty.agent.post(`/faculty/papers/versions/${versionB2}/submit`).type('form')
       .send({ _csrf: faculty.csrf })).status).toBe(302);
-    expect((await subjectHead.agent.post(`/head/papers/${versionB2}/head-review`).type('form')
-      .send({ _csrf: subjectHead.csrf, decision: 'APPROVED', comments: 'Revision approved by head.' })).status).toBe(302);
+    // The revision goes through the whole chain again.
     expect((await reviewer.agent.post(`/reviewer/papers/${versionB2}/decision`).type('form')
       .send({ _csrf: reviewer.csrf, decision: 'APPROVED', comments: 'Revision accepted.' })).status).toBe(302);
-    expect((await faculty.agent.post(`/faculty/papers/versions/${versionB2}/finalize`).type('form')
-      .send({ _csrf: faculty.csrf, paperId: paperBRow.paper_id })).status).toBe(302);
-    expect((await controller.agent.post(`/controller/papers/${versionB2}/release`).type('form')
-      .send({ _csrf: controller.csrf, note: 'Release revision' })).status).toBe(302);
+    expect((await hod.agent.post(`/head/papers/${versionB2}/decision`).type('form')
+      .send({ _csrf: hod.csrf, decision: 'APPROVED' })).status).toBe(302);
+    expect((await controller.agent.post(`/controller/papers/${versionB2}/decision`).type('form')
+      .send({ _csrf: controller.csrf, decision: 'APPROVED' })).status).toBe(302);
+    expect((await dean.agent.post(`/dean/papers/${versionB2}/decision`).type('form')
+      .send({ _csrf: dean.csrf, decision: 'APPROVED' })).status).toBe(302);
+    await expectStatus('paper_versions', versionB2, 'RELEASED_FOR_PRINTING');
     expect((await printing.agent.get('/printing/papers')).text).toContain(examName);
   });
 });

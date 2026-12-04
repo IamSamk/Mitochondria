@@ -226,18 +226,18 @@ describe('question paper allocation, review and approval hierarchy', () => {
     // Reviewer sees the latest submitted snapshot.
     expect((await reviewer.agent.get(`/qp/${paperId}`)).text).toContain('Binary trees');
 
+    // Reviewer approval goes straight to the HOD: the setter has nothing more to do.
     await post(reviewer, `/qp/${paperId}/review`, { decision: 'APPROVE' });
-    expect(await statusOf(paperId)).toBe('REVIEWER_APPROVED');
+    expect(await statusOf(paperId)).toBe('PENDING_HOD_APPROVAL');
+    expect((await notes('depthead@college.test', 'QP_PENDING_HOD')).length).toBeGreaterThan(0);
+    expect((await setter.agent.get(`/qp/${paperId}`)).text).not.toContain('Forward for approval');
   });
 
   it('moves through HOD -> COE -> Dean, recording every decision and notifying each level', async () => {
     // COE cannot jump the queue.
     await post(coe, `/qp/${paperId}/coe`, { decision: 'APPROVE' });
-    expect(await statusOf(paperId)).toBe('REVIEWER_APPROVED');
-
-    await post(setter, `/qp/${paperId}/forward`);
     expect(await statusOf(paperId)).toBe('PENDING_HOD_APPROVAL');
-    expect((await notes('depthead@college.test', 'QP_PENDING_HOD')).length).toBeGreaterThan(0);
+    expect((await hod.agent.get(`/qp/${paperId}`)).text).toContain('Approve &amp; forward');
 
     await post(hod, `/qp/${paperId}/hod`, { decision: 'APPROVE', comments: 'Balanced paper.' });
     expect(await statusOf(paperId)).toBe('PENDING_COE_APPROVAL');
@@ -262,7 +262,7 @@ describe('question paper allocation, review and approval hierarchy', () => {
       .map((a) => `${a.stage}:${a.action}`);
     expect(actions).toEqual([
       'HOD:ASSIGNED', 'SETTER:STARTED', 'SETTER:SUBMITTED', 'REVIEWER:CHANGES_REQUESTED', 'SETTER:RESUBMITTED',
-      'REVIEWER:APPROVED', 'SETTER:FORWARDED', 'HOD:APPROVED', 'COE:APPROVED', 'DEAN:APPROVED'
+      'REVIEWER:APPROVED', 'HOD:APPROVED', 'COE:APPROVED', 'DEAN:APPROVED'
     ]);
     const page = await dean.agent.get(`/qp/${paperId}`);
     expect(page.status).toBe(200);

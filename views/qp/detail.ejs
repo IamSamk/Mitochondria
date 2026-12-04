@@ -61,12 +61,14 @@
       </div>
     <% } else if (rel.isSetter && ['SUBMITTED_FOR_REVIEW', 'RESUBMITTED'].includes(qp.status)) { %>
       <div class="alert alert-info">Submitted to the reviewer. Editing is temporarily disabled until the reviewer responds.</div>
+    <% } else if (rel.isSetter && ['PENDING_HOD_APPROVAL', 'PENDING_COE_APPROVAL', 'PENDING_DEAN_APPROVAL'].includes(qp.status)) { %>
+      <div class="alert alert-info">The paper is moving through approvals. You only need to act again if someone returns it for revision.</div>
     <% } %>
 
     <% if (allowed.forward) { %>
       <div class="card mb-4 border-success">
         <div class="card-body d-flex justify-content-between align-items-center">
-          <div><div class="fw-semibold">Reviewer approved this paper.</div><div class="small text-muted">Forward it into the approval hierarchy (HOD &rarr; COE &rarr; Dean).</div></div>
+          <div><div class="fw-semibold">Reviewer approved this paper before approvals went straight to the HOD.</div><div class="small text-muted">Forward it into the approval hierarchy (HOD &rarr; COE &rarr; Dean).</div></div>
           <form method="post" action="/qp/<%= qp.id %>/forward"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><button class="btn btn-success" type="submit">Forward for approval</button></form>
         </div>
       </div>

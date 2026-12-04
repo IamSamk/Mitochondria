@@ -105,40 +105,24 @@ function redirectsTo(res, re) {
   await check('submits the paper', async () => {
     redirectsTo(await post(faculty.agent, faculty.csrf, `/faculty/papers/versions/${versionId}/submit`), new RegExp(`/faculty/papers/${paperId}$`));
     const row = (await query('SELECT status FROM paper_versions WHERE id=$1', [versionId])).rows[0];
-    assert(row.status === 'SUBMITTED', `status ${row.status}`);
+    assert(row.status === 'UNDER_REVIEW', `status ${row.status}`);
   });
   await check('denied admin', async () => status(await faculty.agent.get('/admin/users'), 403));
   await check('denied head', async () => status(await faculty.agent.get('/head/papers'), 403));
   await check('denied student portal', async () => status(await faculty.agent.get('/student/exams'), 403));
 
-  // ---------- DEPARTMENT HEAD (read-only) ----------
-  currentRole = 'DEPARTMENT_HEAD';
-  const deptHead = await as('depthead@college.test');
+  const statusOf = async () => (await query('SELECT status FROM paper_versions WHERE id=$1', [versionId])).rows[0].status;
   const headPaperUrl = `/head/papers/${paperId}`;
-  await check('department papers page', async () => status(await deptHead.agent.get('/head/papers'), 200));
-  await check('paper detail page', async () => status(await deptHead.agent.get(headPaperUrl), 200));
-  await check('read-only notice on paper', async () => assert((await deptHead.agent.get(headPaperUrl)).text.includes('read-only'), 'missing read-only notice'));
-  await check('cannot approve or veto', async () => {
-    const r = await post(deptHead.agent, deptHead.csrf, `/head/papers/${versionId}/head-review`, { decision: 'APPROVED', comments: 'Dept head attempt' });
-    assert(r.status === 302, `status ${r.status}`);
-    const row = (await query('SELECT status FROM paper_versions WHERE id=$1', [versionId])).rows[0];
-    assert(row.status === 'SUBMITTED', `status changed to ${row.status}`);
-  });
-  await check('marksheets page', async () => status(await deptHead.agent.get('/head/marksheets'), 200));
-  await check('logistics page', async () => status(await deptHead.agent.get('/head/logistics'), 200));
-  await check('denied admin', async () => status(await deptHead.agent.get('/admin/users'), 403));
 
-  // ---------- SUBJECT HEAD ----------
+  // ---------- SUBJECT HEAD (supervision only) ----------
   currentRole = 'SUBJECT_HEAD';
   const subjectHead = await as('subjecthead@college.test');
   await check('department papers page', async () => status(await subjectHead.agent.get('/head/papers'), 200));
   await check('paper detail page', async () => status(await subjectHead.agent.get(headPaperUrl), 200));
-  await check('approves the paper', async () => {
-    redirectsTo(await post(subjectHead.agent, subjectHead.csrf, `/head/papers/${versionId}/head-review`, {
-      decision: 'APPROVED', comments: 'POV head approval'
-    }), /\/head\/papers\/\d+$/);
-    const row = (await query('SELECT status FROM paper_versions WHERE id=$1', [versionId])).rows[0];
-    assert(row.status === 'UNDER_REVIEW', `status ${row.status}`);
+  await check('cannot approve on the chain', async () => {
+    const r = await post(subjectHead.agent, subjectHead.csrf, `/head/papers/${versionId}/decision`, { decision: 'APPROVED' });
+    assert(r.status === 302, `status ${r.status}`);
+    assert(await statusOf() === 'UNDER_REVIEW', `status changed to ${await statusOf()}`);
   });
   await check('posts a comment', async () => {
     redirectsTo(await post(subjectHead.agent, subjectHead.csrf, `/papers/${paperId}/comments`, {
@@ -161,23 +145,40 @@ function redirectsTo(res, re) {
     });
     assert(r.status === 302, `status ${r.status}`);
     assert(new RegExp(`/reviewer/papers/${versionId}$`).test(r.headers.location || ''), `unexpected redirect: ${r.headers.location}`);
-    const row = (await query('SELECT status FROM paper_versions WHERE id=$1', [versionId])).rows[0];
-    assert(row.status === 'APPROVED', `status ${row.status}`);
+    assert(await statusOf() === 'PENDING_HOD', `status ${await statusOf()}`);
   });
   await check('denied admin', async () => status(await reviewer.agent.get('/admin/users'), 403));
 
-  // ---------- TEACHER FINALIZE + CONTROLLER RELEASE ----------
-  currentRole = 'FACULTY';
-  await check('teacher finalizes approved paper', async () => {
-    redirectsTo(await post(faculty.agent, faculty.csrf, `/faculty/papers/versions/${versionId}/finalize`, { paperId }), new RegExp(`/faculty/papers/${paperId}$`));
-    const row = (await query('SELECT is_finalized FROM paper_versions WHERE id=$1', [versionId])).rows[0];
-    assert(row.is_finalized === true, 'not finalized');
+  // ---------- DEPARTMENT HEAD (HOD) ----------
+  currentRole = 'DEPARTMENT_HEAD';
+  const deptHead = await as('depthead@college.test');
+  await check('department papers page', async () => status(await deptHead.agent.get('/head/papers'), 200));
+  await check('approve button on paper', async () => assert((await deptHead.agent.get(headPaperUrl)).text.includes('Approve and forward to COE'), 'missing HOD approve button'));
+  await check('approves the paper', async () => {
+    redirectsTo(await post(deptHead.agent, deptHead.csrf, `/head/papers/${versionId}/decision`, {
+      decision: 'APPROVED', comments: 'POV HOD approval'
+    }), /\/head\/papers\/\d+$/);
+    assert(await statusOf() === 'PENDING_COE', `status ${await statusOf()}`);
   });
+  await check('marksheets page', async () => status(await deptHead.agent.get('/head/marksheets'), 200));
+  await check('logistics page', async () => status(await deptHead.agent.get('/head/logistics'), 200));
+  await check('denied admin', async () => status(await deptHead.agent.get('/admin/users'), 403));
+
+  // ---------- COE + DEAN ----------
   currentRole = 'CONTROLLER';
-  await check('controller releases the paper', async () => {
-    redirectsTo(await post(controller.agent, controller.csrf, `/controller/papers/${versionId}/release`, { note: 'POV release' }), /\/controller\/papers$/);
-    const row = (await query('SELECT status FROM paper_versions WHERE id=$1', [versionId])).rows[0];
-    assert(row.status === 'RELEASED_FOR_PRINTING', `status ${row.status}`);
+  await check('COE approval queue', async () => status(await controller.agent.get('/controller/papers'), 200));
+  await check('COE approves the paper', async () => {
+    redirectsTo(await post(controller.agent, controller.csrf, `/controller/papers/${versionId}/decision`, { decision: 'APPROVED' }),
+      new RegExp(`/controller/papers/${versionId}$`));
+    assert(await statusOf() === 'PENDING_DEAN', `status ${await statusOf()}`);
+  });
+  currentRole = 'DEAN';
+  const dean = await as('dean@college.test');
+  await check('Dean approval queue', async () => status(await dean.agent.get('/dean/papers'), 200));
+  await check('Dean gives final approval', async () => {
+    redirectsTo(await post(dean.agent, dean.csrf, `/dean/papers/${versionId}/decision`, { decision: 'APPROVED' }),
+      new RegExp(`/dean/papers/${versionId}$`));
+    assert(await statusOf() === 'RELEASED_FOR_PRINTING', `status ${await statusOf()}`);
   });
 
   // ---------- PRINTING ----------

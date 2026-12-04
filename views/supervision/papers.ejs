@@ -2,7 +2,7 @@
 <div class="d-flex justify-content-between align-items-center mb-3">
   <div>
     <h1 class="h3 mb-1">Department Papers</h1>
-    <p class="text-muted mb-0">Review submissions, approve them into the reviewer queue, or veto finalization. Comments are visible to the teacher and reviewer.</p>
+    <p class="text-muted mb-0">Papers follow Setter &rarr; Reviewer &rarr; HOD &rarr; COE &rarr; Dean. The HOD approves or rejects papers once the reviewer approves them. Comments are visible to everyone on the chain.</p>
   </div>
 </div>
 
@@ -10,7 +10,7 @@
   <div class="card-header fw-semibold">Papers in your department</div>
   <div class="table-responsive">
     <table class="table table-hover align-middle mb-0">
-      <thead><tr><th>Exam</th><th>Course</th><th>Set</th><th>Teacher</th><th>Status</th><th>Marks</th><th>Head decision</th><th>Comments</th><th></th></tr></thead>
+      <thead><tr><th>Exam</th><th>Course</th><th>Set</th><th>Teacher</th><th>Status</th><th>Marks</th><th>Last decision</th><th>Comments</th><th></th></tr></thead>
       <tbody>
       <% papers.forEach(function (p) { %>
         <tr>
@@ -19,15 +19,15 @@
           <td><span class="badge text-bg-dark">Set <%= p.set_code %></span><div class="small text-muted">v<%= p.version_no %></div></td>
           <td><%= p.teacher_name %></td>
           <td>
-            <% const tone = { DRAFT: 'secondary', SUBMITTED: 'warning', UNDER_REVIEW: 'info', REJECTED: 'danger', APPROVED: 'success', RELEASED_FOR_PRINTING: 'primary' }[p.version_status] || 'secondary'; %>
+            <% const tone = { DRAFT: 'secondary', UNDER_REVIEW: 'info', PENDING_HOD: 'warning', PENDING_COE: 'dark', PENDING_DEAN: 'dark', REJECTED: 'danger', APPROVED: 'success', RELEASED_FOR_PRINTING: 'primary' }[p.version_status] || 'secondary'; %>
             <span class="badge text-bg-<%= tone %>"><%= p.version_status ? p.version_status.replaceAll('_', ' ') : 'NO VERSION' %></span>
-            <% if (p.is_finalized) { %><span class="badge text-bg-success">finalized</span><% } %>
           </td>
           <td><%= Number(p.total_marks) %> / <%= Number(p.max_marks) %></td>
           <td class="small">
-            <% if (p.head_decision) { %>
-              <span class="badge text-bg-<%= p.head_decision === 'APPROVED' ? 'info' : 'danger' %>"><%= p.head_decision %></span>
-              <div class="text-muted"><%= new Date(p.head_decided_at).toISOString().slice(0, 10) %></div>
+            <% if (p.last_decision) { %>
+              <% const who = { REVIEWER: 'Reviewer', DEPARTMENT_HEAD: 'HOD', CONTROLLER: 'COE', DEAN: 'Dean' }[p.last_decision_role] || p.last_decision_role; %>
+              <span class="badge text-bg-<%= p.last_decision === 'APPROVED' ? 'success' : 'danger' %>"><%= who %> <%= p.last_decision.toLowerCase() %></span>
+              <div class="text-muted"><%= new Date(p.last_decided_at).toISOString().slice(0, 10) %></div>
             <% } else { %><span class="text-muted">—</span><% } %>
           </td>
           <td><%= p.comment_count %></td>

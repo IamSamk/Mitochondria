@@ -79,8 +79,10 @@ function merge(view, extra) {
 }
 
 async function deanView(user) {
-  const stats = await qpw.statistics({});
-  const base = await qpWidgets(user);
+  const [stats, base, builderPapers] = await Promise.all([
+    qpw.statistics({}), qpWidgets(user), papers.listForStage('PENDING_DEAN')
+  ]);
+  base.cards.unshift({ label: 'Papers awaiting your final approval', value: builderPapers.length, href: '/dean/papers' });
   base.cards.push(
     { label: 'Pending at COE', value: stats.pendingByLevel.COE, href: '/qp/tracking' },
     { label: 'Pending at HOD', value: stats.pendingByLevel.HOD, href: '/qp/tracking' }
@@ -146,13 +148,13 @@ async function controllerView(user) {
   const [openExams, awaitingRelease, pendingScripts, awaitingFinalize, finalized, recentExams, releaseRows, scriptRows] =
     await Promise.all([
       count(`SELECT count(*)::int AS n FROM examinations WHERE status <> 'CLOSED'`),
-      count(`SELECT count(*)::int AS n FROM paper_versions WHERE status = 'APPROVED' AND is_finalized`),
+      count(`SELECT count(*)::int AS n FROM paper_versions WHERE status = 'PENDING_COE'`),
       count(`SELECT count(*)::int AS n FROM answer_scripts
               WHERE status IN ('UPLOADED','PENDING_VERIFICATION','ON_HOLD')`),
       count(`SELECT count(*)::int AS n FROM evaluations WHERE status = 'VERIFIED'`),
       count(`SELECT count(*)::int AS n FROM evaluations WHERE status = 'FINALIZED'`),
       exams.listExams({}),
-      papers.listAllPapers({ status: 'APPROVED' }),
+      papers.listForStage('PENDING_COE'),
       query(`SELECT s.id, st.student_code, st.full_name AS student_name, s.status, s.page_count,
                     e.name AS exam_name
                FROM answer_scripts s
@@ -165,7 +167,7 @@ async function controllerView(user) {
   return {
     cards: [
       { label: 'Open examinations', value: openExams, href: '/controller/exams' },
-      { label: 'Papers awaiting release', value: awaitingRelease, href: '/controller/papers' },
+      { label: 'Papers awaiting COE approval', value: awaitingRelease, href: '/controller/papers' },
       { label: 'Scripts needing attention', value: pendingScripts, href: '/controller/scripts' },
       { label: 'Marks awaiting finalize', value: awaitingFinalize, href: '/controller/marks?status=VERIFIED', note: `${finalized} finalized` }
     ],
@@ -176,8 +178,8 @@ async function controllerView(user) {
         rows: recentExams.slice(0, 6).map((e) => [e.name, e.course_code, fmtDate(e.exam_date), e.status.replaceAll('_', ' ')])
       },
       {
-        title: 'Approved papers awaiting release', href: '/controller/papers', columns: ['Exam', 'Set', 'Version', 'Marks'],
-        empty: 'Nothing awaiting release.',
+        title: 'Papers awaiting your approval', href: '/controller/papers', columns: ['Exam', 'Set', 'Version', 'Marks'],
+        empty: 'Nothing awaiting COE approval.',
         rows: releaseRows.slice(0, 6).map((p) => [p.exam_name, p.set_code, `v${p.version_no}`, Number(p.total_marks)])
       },
       {
@@ -282,12 +284,12 @@ async function printingView() {
 async function headView(user) {
   const departmentId = await supervision.userDepartmentId(user.id);
   const { counts, headPapers, comments } = await supervision.overview(departmentId);
-  const needsDecision = headPapers.filter((p) => p.version_status === 'SUBMITTED');
-  const awaitingFinalize = headPapers.filter((p) => p.version_status === 'APPROVED' && !p.is_finalized);
+  const needsDecision = headPapers.filter((p) => p.version_status === 'PENDING_HOD');
+  const beyondHod = headPapers.filter((p) => ['PENDING_COE', 'PENDING_DEAN'].includes(p.version_status));
   return {
     cards: [
-      { label: 'Papers awaiting head decision', value: counts.awaiting_head, href: '/head/papers', note: `${counts.paper_count} papers in department` },
-      { label: 'Approved papers', value: counts.approved_papers, href: '/head/papers', note: `${awaitingFinalize.length} awaiting teacher finalize` },
+      { label: 'Papers awaiting HOD decision', value: counts.awaiting_head, href: '/head/papers', note: `${counts.paper_count} papers in department` },
+      { label: 'Released papers', value: counts.approved_papers, href: '/head/papers', note: `${beyondHod.length} with COE or Dean` },
       { label: 'Marks entered', value: counts.mark_rows, href: '/head/marksheets', note: `${counts.exam_count} examinations` },
       { label: 'Logistics rows', value: counts.seat_rows + counts.invigilation_rows, href: '/head/logistics', note: `${counts.seat_rows} seats · ${counts.invigilation_rows} invigilators` },
       { label: 'Faculty / students', value: `${counts.faculty_count} / ${counts.student_count}`, href: '/head/papers' }
@@ -295,7 +297,7 @@ async function headView(user) {
     tables: [
       {
         title: 'Papers needing your decision', href: '/head/papers', columns: ['Exam', 'Course', 'Set', 'Teacher', 'Submitted'],
-        empty: 'Nothing is waiting for your approval.',
+        empty: user.role === 'DEPARTMENT_HEAD' ? 'Nothing is waiting for your approval.' : 'Nothing is waiting for the HOD.',
         rows: needsDecision.slice(0, 8).map((p) => [
           p.exam_name, p.course_code, `${p.set_code} v${p.version_no}`, p.teacher_name, when(p.submitted_at)
         ])

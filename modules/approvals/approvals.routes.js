@@ -14,7 +14,7 @@ const router = express.Router();
 router.use(requireAuth, requireRole('REVIEWER'));
 
 const REVIEWABLE = ['UNDER_REVIEW'];
-const DOWNLOADABLE = ['SUBMITTED', 'UNDER_REVIEW', 'REJECTED', 'APPROVED', 'RELEASED_FOR_PRINTING'];
+const DOWNLOADABLE = ['UNDER_REVIEW', 'PENDING_HOD', 'PENDING_COE', 'PENDING_DEAN', 'REJECTED', 'APPROVED', 'RELEASED_FOR_PRINTING'];
 const errorsOf = (req) => validationResult(req).array().map((e) => e.msg);
 
 router.get('/', asyncHandler(async (req, res) => {
@@ -48,8 +48,8 @@ router.post('/:versionId/decision', [
       req.body.decision, req.body.comments, req.ip);
     setFlash(req, 'success',
       req.body.decision === 'APPROVED'
-        ? 'Paper approved. The controller can release it for printing.'
-        : 'Paper rejected. The faculty member can start a new version.');
+        ? 'Paper approved and forwarded to the HOD.'
+        : 'Paper rejected. It is back with the setter, who can start a new version.');
   } catch (e) {
     if (!e.status || e.status >= 500) throw e;
     setFlash(req, 'danger', e.message);

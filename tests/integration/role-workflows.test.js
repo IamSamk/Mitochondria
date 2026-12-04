@@ -38,6 +38,7 @@ describe('role workflows: head veto, comments, paper locks, marksheets and logis
     const reviewer = await signedIn('reviewer@college.test');
     const head = await signedIn('subjecthead@college.test');
     const deptHead = await signedIn('depthead@college.test');
+    const dean = await signedIn('dean@college.test');
 
     const course = (await query(`SELECT id, department_id FROM courses WHERE code = 'CS101'`)).rows[0];
     const facultyUser = (await query(`SELECT id FROM users WHERE email = 'faculty1@college.test'`)).rows[0];
@@ -87,25 +88,22 @@ describe('role workflows: head veto, comments, paper locks, marksheets and logis
       .send({ _csrf: faculty.csrf })).status).toBe(302);
     expect((await faculty.agent.post(`/faculty/papers/versions/${version1}/submit`).type('form')
       .send({ _csrf: faculty.csrf })).status).toBe(302);
-    expect((await query('SELECT status FROM paper_versions WHERE id=$1', [version1])).rows[0].status).toBe('SUBMITTED');
+    const statusOf = async (id) => (await query('SELECT status FROM paper_versions WHERE id=$1', [id])).rows[0].status;
+    expect(await statusOf(version1)).toBe('UNDER_REVIEW');
 
-    // Head approves → reviewer approves → teacher finalizes.
-    expect((await head.agent.post(`/head/papers/${version1}/head-review`).type('form')
-      .send({ _csrf: head.csrf, decision: 'APPROVED', comments: 'Head approved first version.' })).status).toBe(302);
-    expect((await query('SELECT status FROM paper_versions WHERE id=$1', [version1])).rows[0].status).toBe('UNDER_REVIEW');
+    // Reviewer approves -> HOD. The subject head only supervises at this point.
     expect((await reviewer.agent.post(`/reviewer/papers/${version1}/decision`).type('form')
       .send({ _csrf: reviewer.csrf, decision: 'APPROVED', comments: 'Reviewer approved.' })).status).toBe(302);
-    expect((await faculty.agent.post(`/faculty/papers/versions/${version1}/finalize`).type('form')
-      .send({ _csrf: faculty.csrf, paperId })).status).toBe(302);
-    expect((await query('SELECT is_finalized FROM paper_versions WHERE id=$1', [version1])).rows[0].is_finalized).toBe(true);
+    expect(await statusOf(version1)).toBe('PENDING_HOD');
+    expect((await head.agent.get(`/head/papers/${paperId}`)).text).not.toContain('Approve and forward to COE');
 
-    // The head can still veto an approved + finalized paper, clearing finalization.
-    const veto = await head.agent.post(`/head/papers/${version1}/head-review`).type('form')
-      .send({ _csrf: head.csrf, decision: 'VETOED', comments: 'Question is too broad. Split it into two parts.' });
+    // The HOD rejects with comments: the paper goes back to the setter.
+    const veto = await deptHead.agent.post(`/head/papers/${version1}/decision`).type('form')
+      .send({ _csrf: deptHead.csrf, decision: 'REJECTED', comments: 'Question is too broad. Split it into two parts.' });
     expect(veto.status).toBe(302);
-    const vetoed = (await query('SELECT status, is_finalized FROM paper_versions WHERE id=$1', [version1])).rows[0];
-    expect(vetoed).toEqual({ status: 'REJECTED', is_finalized: false });
+    expect(await statusOf(version1)).toBe('REJECTED');
     expect((await head.agent.get(`/head/papers/${paperId}`)).text).toContain('Split it into two parts');
+    expect((await faculty.agent.get(`/faculty/papers/${paperId}`)).text).toContain('Rejected at the HOD step');
 
     // Comments can target the paper or a specific question.
     expect((await faculty.agent.post(`/papers/${paperId}/comments`).type('form').send({
@@ -121,22 +119,24 @@ describe('role workflows: head veto, comments, paper locks, marksheets and logis
     expect(comments).toHaveLength(2);
     expect(comments[1].paper_question_id).toBe(String(paperQuestion.id));
 
-    // Teacher revises, head approves, reviewer approves, teacher finalizes,
-    // controller releases.
+    // Teacher revises; the new version goes Reviewer -> HOD -> COE -> Dean.
     const revision = await faculty.agent.post(`/faculty/papers/${paperId}/revisions`).type('form')
       .send({ _csrf: faculty.csrf });
     expect(revision.status).toBe(302);
     const version2 = Number(revision.headers.location.match(/\/versions\/(\d+)\/builder$/)[1]);
     expect((await faculty.agent.post(`/faculty/papers/versions/${version2}/submit`).type('form')
       .send({ _csrf: faculty.csrf })).status).toBe(302);
-    expect((await head.agent.post(`/head/papers/${version2}/head-review`).type('form')
-      .send({ _csrf: head.csrf, decision: 'APPROVED', comments: 'Revision approved.' })).status).toBe(302);
     expect((await reviewer.agent.post(`/reviewer/papers/${version2}/decision`).type('form')
       .send({ _csrf: reviewer.csrf, decision: 'APPROVED', comments: 'Revision accepted.' })).status).toBe(302);
-    expect((await faculty.agent.post(`/faculty/papers/versions/${version2}/finalize`).type('form')
-      .send({ _csrf: faculty.csrf, paperId })).status).toBe(302);
-    expect((await controller.agent.post(`/controller/papers/${version2}/release`).type('form')
-      .send({ _csrf: controller.csrf, note: 'Advanced workflow release' })).status).toBe(302);
+    expect((await deptHead.agent.post(`/head/papers/${version2}/decision`).type('form')
+      .send({ _csrf: deptHead.csrf, decision: 'APPROVED', comments: 'Revision approved.' })).status).toBe(302);
+    expect((await controller.agent.post(`/controller/papers/${version2}/decision`).type('form')
+      .send({ _csrf: controller.csrf, decision: 'APPROVED' })).status).toBe(302);
+    expect(await statusOf(version2)).toBe('PENDING_DEAN');
+    expect((await dean.agent.get(`/dean/papers/${version2}`)).text).toContain('Give final approval');
+    expect((await dean.agent.post(`/dean/papers/${version2}/decision`).type('form')
+      .send({ _csrf: dean.csrf, decision: 'APPROVED', comments: 'Final approval.' })).status).toBe(302);
+    expect(await statusOf(version2)).toBe('RELEASED_FOR_PRINTING');
 
     // A different teacher cannot download the paper: attempt is recorded and
     // downloads freeze for 15 minutes.

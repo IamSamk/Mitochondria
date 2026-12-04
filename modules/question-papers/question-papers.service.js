@@ -5,6 +5,7 @@ const { logAudit } = require('../audit/audit.service');
 const academics = require('../academics/academics.service');
 const { generatePaperPdf } = require('./paper-pdf.service');
 const { resolveStoragePath } = require('../../config/upload');
+const notifications = require('../notifications/notifications.service');
 
 const SET_CODES = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
 
@@ -79,8 +80,9 @@ async function getPaperDetail(paperId) {
   if (latest) {
     questions = (await query('SELECT * FROM paper_questions WHERE version_id=$1 ORDER BY position', [latest.id])).rows;
     approvals = (await query(
-      `SELECT a.*, u.full_name AS reviewer_name FROM paper_approvals a
-        JOIN users u ON u.id=a.reviewer_id WHERE a.version_id=$1 ORDER BY a.decided_at`, [latest.id])).rows;
+      `SELECT a.*, u.full_name AS reviewer_name, r.code AS reviewer_role FROM paper_approvals a
+        JOIN users u ON u.id=a.reviewer_id JOIN roles r ON r.id=u.role_id
+       WHERE a.version_id=$1 ORDER BY a.decided_at`, [latest.id])).rows;
     headReviews = (await query(
       `SELECT h.*, u.full_name AS head_name FROM paper_head_reviews h
         JOIN users u ON u.id=h.head_id WHERE h.version_id=$1 ORDER BY h.decided_at`, [latest.id])).rows;
@@ -107,8 +109,9 @@ async function getVersionDetail(versionId) {
   const version = rows[0];
   const questions = (await query('SELECT * FROM paper_questions WHERE version_id=$1 ORDER BY position', [versionId])).rows;
   const approvals = (await query(
-    `SELECT a.*, u.full_name AS reviewer_name FROM paper_approvals a
-      JOIN users u ON u.id=a.reviewer_id WHERE a.version_id=$1 ORDER BY a.decided_at`, [versionId])).rows;
+    `SELECT a.*, u.full_name AS reviewer_name, r.code AS reviewer_role FROM paper_approvals a
+      JOIN users u ON u.id=a.reviewer_id JOIN roles r ON r.id=u.role_id
+     WHERE a.version_id=$1 ORDER BY a.decided_at`, [versionId])).rows;
   const headReviews = (await query(
     `SELECT h.*, u.full_name AS head_name FROM paper_head_reviews h
       JOIN users u ON u.id=h.head_id WHERE h.version_id=$1 ORDER BY h.decided_at`, [versionId])).rows;
@@ -267,7 +270,8 @@ async function removeQuestion(versionId, paperQuestionId, facultyId, ip) {
 }
 
 async function submitVersion(versionId, facultyId, ip) {
-  return withTransaction(async (db) => {
+  let notice = null;
+  const submitted = await withTransaction(async (db) => {
     const lock = await db.query(
       `SELECT v.*, p.set_code, p.exam_id, p.created_by AS paper_owner, e.name AS exam_name, e.max_marks,
               e.duration_minutes, e.exam_date, e.instructions, e.course_id,
@@ -301,21 +305,20 @@ async function submitVersion(versionId, facultyId, ip) {
       course: { code: version.course_code, title: version.course_title },
       questions
     });
-    // If the department has an active subject head, the paper waits for their
-    // approval/veto before it reaches the reviewer queue.
-    const head = await db.query(
-      `SELECT 1 FROM users u JOIN roles r ON r.id=u.role_id
-        WHERE r.code='SUBJECT_HEAD' AND u.is_active AND u.department_id=$1 LIMIT 1`,
-      [version.department_id]);
-    const nextStatus = head.rows[0] ? 'SUBMITTED' : 'UNDER_REVIEW';
+    // Submission sends the paper straight to the reviewer, the first step of
+    // Setter -> Reviewer -> HOD -> COE -> Dean.
+    const nextStatus = 'UNDER_REVIEW';
     const { rows } = await db.query(
       `UPDATE paper_versions SET status=$1, submitted_at=now(), draft_saved_at=now(),
               pdf_path=$2, pdf_sha256=$3
         WHERE id=$4 RETURNING *`, [nextStatus, pdf.relPath, pdf.sha256, versionId]);
     await logAudit({ actorId: facultyId, action: 'PAPER_SUBMITTED', entityType: 'paper_version',
       entityId: versionId, metadata: { total, nextStatus }, ip }, db);
+    notice = version;
     return rows[0];
   });
+  await notifyStage(notice, 'UNDER_REVIEW');
+  return submitted;
 }
 
 /** Explicitly persist a draft (teachers can do this repeatedly before submitting). */
@@ -343,67 +346,153 @@ async function saveDraft(versionId, facultyId, ip) {
   });
 }
 
-/** The teacher signs off an approved paper; the controller cannot release before this. */
-async function finalizeVersion(versionId, facultyId, ip) {
-  return withTransaction(async (db) => {
-    const lock = await db.query(
-      `SELECT v.*, e.course_id, p.created_by AS paper_owner
-         FROM paper_versions v
-         JOIN question_papers p ON p.id=v.paper_id
-         JOIN examinations e ON e.id=p.exam_id
-        WHERE v.id=$1 FOR UPDATE`, [versionId]);
-    const version = lock.rows[0];
-    if (!version) throw new NotFoundError('Paper version not found');
-    if (version.status !== 'APPROVED') {
-      throw new ValidationError('Only an approved paper can be finalized');
-    }
-    if (version.is_finalized) throw new ValidationError('This paper is already finalized');
-    await academics.assertFacultyAssigned(facultyId, version.course_id);
-    await assertPaperOwner(version, facultyId);
-    const { rows } = await db.query(
-      `UPDATE paper_versions SET is_finalized=true WHERE id=$1 RETURNING *`, [versionId]);
-    await logAudit({ actorId: facultyId, action: 'PAPER_FINALIZED', entityType: 'paper_version',
-      entityId: versionId, metadata: { paperId: version.paper_id }, ip }, db);
-    return rows[0];
-  });
+/**
+ * Approval chain for builder papers: Setter -> Reviewer -> HOD -> COE -> Dean.
+ * Each stage is held by one role; approval moves the paper to the next stage and
+ * the Dean's approval releases it for printing. A rejection at any stage sends it
+ * back to the setter (status REJECTED), who starts a new version.
+ */
+const STAGES = {
+  UNDER_REVIEW: { role: 'REVIEWER', label: 'Reviewer', next: 'PENDING_HOD' },
+  PENDING_HOD: { role: 'DEPARTMENT_HEAD', label: 'HOD', next: 'PENDING_COE', sameDepartment: true },
+  PENDING_COE: { role: 'CONTROLLER', label: 'COE', next: 'PENDING_DEAN' },
+  PENDING_DEAN: { role: 'DEAN', label: 'Dean', next: 'RELEASED_FOR_PRINTING' }
+};
+const STAGE_BY_ROLE = Object.fromEntries(Object.entries(STAGES).map(([status, s]) => [s.role, status]));
+
+/** Where each stage's queue lives, used for notification links. */
+const STAGE_LINKS = {
+  UNDER_REVIEW: (v) => `/reviewer/papers/${v.id}`,
+  PENDING_HOD: (v) => `/head/papers/${v.paper_id}`,
+  PENDING_COE: (v) => `/controller/papers/${v.id}`,
+  PENDING_DEAN: (v) => `/dean/papers/${v.id}`
+};
+
+async function usersWithRole(roleCode, departmentId = null) {
+  const params = [roleCode];
+  let sql = 'SELECT u.id FROM users u JOIN roles r ON r.id=u.role_id WHERE r.code=$1 AND u.is_active';
+  if (departmentId) { params.push(departmentId); sql += ' AND u.department_id=$2'; }
+  return (await query(sql, params)).rows.map((r) => Number(r.id));
 }
 
-async function reviewVersion(versionId, reviewerId, decision, comments, ip) {
-  if (!['APPROVED', 'REJECTED'].includes(decision)) throw new ValidationError('Invalid review decision');
-  if (decision === 'REJECTED' && !(comments || '').trim()) {
-    throw new ValidationError('Comments are required when rejecting a paper');
+/** Tell whoever holds the paper next. Notifications never block the workflow action. */
+async function notifyStage(version, status, { comments, actorLabel } = {}) {
+  try {
+    const name = `${version.exam_name || 'Question paper'} — Set ${version.set_code}`;
+    if (STAGES[status]) {
+      const stage = STAGES[status];
+      const ids = await usersWithRole(stage.role, stage.sameDepartment ? version.department_id : null);
+      await notifications.notify(ids, {
+        type: 'PAPER_STAGE', title: `Paper awaiting ${stage.label} approval: ${name}`,
+        body: actorLabel ? `${actorLabel} approved it. It now needs your decision.` : 'It now needs your decision.',
+        link: STAGE_LINKS[status](version)
+      });
+    } else if (status === 'REJECTED') {
+      await notifications.notify([version.paper_owner], {
+        type: 'PAPER_REJECTED', title: `${actorLabel} rejected ${name}`,
+        body: comments || null, link: `/faculty/papers/${version.paper_id}`
+      });
+    } else if (status === 'RELEASED_FOR_PRINTING') {
+      const released = { type: 'PAPER_RELEASED', title: `Final approval: ${name}`, body: 'The Dean approved the paper. It is released for printing.' };
+      await notifications.notify([version.paper_owner], { ...released, link: `/faculty/papers/${version.paper_id}` });
+      await notifications.notify(await usersWithRole('PRINTING'), { ...released, link: '/printing/papers' });
+    }
+  } catch (e) {
+    if (process.env.NODE_ENV !== 'test') console.error('Paper notification failed', e);
   }
-  return withTransaction(async (db) => {
-    const lock = await db.query('SELECT * FROM paper_versions WHERE id=$1 FOR UPDATE', [versionId]);
-    const version = lock.rows[0];
-    if (!version) throw new NotFoundError('Paper version not found');
-    // The subject head must approve a submitted paper before it reaches the
-    // reviewer queue, so reviewers only ever act on UNDER_REVIEW versions.
-    if (version.status !== 'UNDER_REVIEW') {
-      throw new ValidationError('This version is not awaiting reviewer approval');
-    }
-    if (decision === 'APPROVED') {
-      try {
-        await db.query(
-          `UPDATE paper_versions SET status='APPROVED', approved_at=now() WHERE id=$1`, [versionId]);
-      } catch (e) {
-        if (e.code === '23505') throw new ValidationError('Another version of this paper is already live');
-        throw e;
-      }
-    } else {
-      await db.query(`UPDATE paper_versions SET status='REJECTED' WHERE id=$1`, [versionId]);
-    }
-    await db.query(
-      `INSERT INTO paper_approvals(version_id, reviewer_id, decision, comments) VALUES ($1,$2,$3,$4)`,
-      [versionId, reviewerId, decision, (comments || '').trim() || null]);
-    await logAudit({ actorId: reviewerId, action: `PAPER_${decision}`, entityType: 'paper_version',
-      entityId: versionId, metadata: { comments: (comments || '').slice(0, 500) }, ip }, db);
-    return { ...version, status: decision };
-  });
 }
 
 /**
- * Papers in a department, with the latest head decision, for subject-head and
+ * Record a stage decision. user: { id, role }. decision: APPROVED | REJECTED.
+ * Returns the version with its new status.
+ */
+async function decideStage(versionId, user, decision, comments, ip) {
+  if (!['APPROVED', 'REJECTED'].includes(decision)) throw new ValidationError('Choose approve or reject');
+  const note = (comments || '').trim();
+  if (decision === 'REJECTED' && !note) {
+    throw new ValidationError('Comments are required when rejecting a paper');
+  }
+  const result = await withTransaction(async (db) => {
+    const lock = await db.query(
+      `SELECT v.*, p.set_code, p.created_by AS paper_owner, e.name AS exam_name, c.department_id
+         FROM paper_versions v
+         JOIN question_papers p ON p.id=v.paper_id
+         JOIN examinations e ON e.id=p.exam_id
+         JOIN courses c ON c.id=e.course_id
+        WHERE v.id=$1 FOR UPDATE OF v`, [versionId]);
+    const version = lock.rows[0];
+    if (!version) throw new NotFoundError('Paper version not found');
+    const stage = STAGES[version.status];
+    if (!stage || stage.role !== user.role) {
+      const mine = STAGES[STAGE_BY_ROLE[user.role]];
+      throw new ValidationError(stage
+        ? `This paper is waiting for ${stage.label} approval, not yours.`
+        : `This paper is not awaiting ${mine ? mine.label : 'your'} approval.`);
+    }
+    if (Number(version.paper_owner) === Number(user.id)) {
+      throw new ForbiddenError('You cannot approve or reject a paper you set.');
+    }
+    if (stage.sameDepartment) {
+      const me = await db.query('SELECT department_id FROM users WHERE id=$1', [user.id]);
+      if (!me.rows[0] || Number(me.rows[0].department_id) !== Number(version.department_id)) {
+        throw new ForbiddenError('This paper belongs to another department.');
+      }
+    }
+
+    const nextStatus = decision === 'APPROVED' ? stage.next : 'REJECTED';
+    try {
+      await db.query(
+        `UPDATE paper_versions
+            SET status=$1, approved_at = CASE WHEN $1 = 'RELEASED_FOR_PRINTING' THEN now() ELSE approved_at END
+          WHERE id=$2`, [nextStatus, versionId]);
+    } catch (e) {
+      if (e.code === '23505') throw new ValidationError('Another version of this paper is already live');
+      throw e;
+    }
+    if (nextStatus === 'RELEASED_FOR_PRINTING') {
+      await db.query(
+        'INSERT INTO paper_releases(version_id, released_by, note) VALUES ($1,$2,$3)',
+        [versionId, user.id, 'Final approval by the Dean']);
+    }
+    await db.query(
+      'INSERT INTO paper_approvals(version_id, reviewer_id, decision, comments) VALUES ($1,$2,$3,$4)',
+      [versionId, user.id, decision, note || null]);
+    await logAudit({ actorId: user.id, action: `PAPER_${stage.label.toUpperCase()}_${decision}`,
+      entityType: 'paper_version', entityId: versionId,
+      metadata: { paperId: version.paper_id, from: version.status, to: nextStatus, comments: note.slice(0, 500) }, ip }, db);
+    return { version, stage, nextStatus };
+  });
+  await notifyStage(result.version, result.nextStatus, { comments: note, actorLabel: result.stage.label });
+  return { ...result.version, status: result.nextStatus };
+}
+
+/** Reviewer decision, kept as a named entry point for the reviewer routes. */
+async function reviewVersion(versionId, reviewerId, decision, comments, ip) {
+  return decideStage(versionId, { id: reviewerId, role: 'REVIEWER' }, decision, comments, ip);
+}
+
+/** Papers waiting at a stage, optionally limited to one department. */
+async function listForStage(status, { departmentId = null } = {}) {
+  const { rows } = await query(
+    `SELECT v.id, v.version_no, v.status, v.total_marks, v.submitted_at,
+            p.id AS paper_id, p.set_code, e.name AS exam_name, e.exam_date, e.max_marks,
+            c.code AS course_code, c.title AS course_title, d.code AS department_code,
+            u.full_name AS submitted_by,
+            (SELECT max(a.decided_at) FROM paper_approvals a WHERE a.version_id=v.id) AS last_decision_at
+       FROM paper_versions v
+       JOIN question_papers p ON p.id=v.paper_id
+       JOIN examinations e ON e.id=p.exam_id
+       JOIN courses c ON c.id=e.course_id
+       JOIN departments d ON d.id=c.department_id
+       JOIN users u ON u.id=v.created_by
+      WHERE v.status = $1 AND ($2::bigint IS NULL OR c.department_id = $2)
+      ORDER BY v.submitted_at ASC NULLS LAST`, [status, departmentId]);
+  return rows;
+}
+
+
+/**
+ * Papers in a department, with the latest approval-chain decision, for subject-head and
  * department-head supervision screens.
  */
 async function listForHead(departmentId) {
@@ -414,7 +503,7 @@ async function listForHead(departmentId) {
             v.id AS version_id, v.version_no, v.status AS version_status, v.total_marks,
             v.submitted_at, v.approved_at, v.is_finalized, v.draft_saved_at,
             u.full_name AS teacher_name,
-            h.decision AS head_decision, h.comments AS head_comments, h.decided_at AS head_decided_at,
+            h.decision AS last_decision, h.role AS last_decision_role, h.decided_at AS last_decided_at,
             (SELECT count(*)::int FROM paper_comments pc WHERE pc.paper_id=p.id) AS comment_count
        FROM question_papers p
        JOIN examinations e ON e.id=p.exam_id
@@ -425,94 +514,14 @@ async function listForHead(departmentId) {
          SELECT * FROM paper_versions pv WHERE pv.paper_id=p.id ORDER BY pv.version_no DESC LIMIT 1
        ) v ON true
        LEFT JOIN LATERAL (
-         SELECT hr.decision, hr.comments, hr.decided_at
-           FROM paper_head_reviews hr WHERE hr.version_id=v.id
-          ORDER BY hr.decided_at DESC LIMIT 1
+         SELECT a.decision, r.code AS role, a.decided_at
+           FROM paper_approvals a JOIN users au ON au.id=a.reviewer_id JOIN roles r ON r.id=au.role_id
+          WHERE a.version_id=v.id
+          ORDER BY a.decided_at DESC LIMIT 1
        ) h ON true
       WHERE c.department_id=$1
       ORDER BY e.exam_date DESC, p.set_code`, [departmentId]);
   return rows;
-}
-
-/**
- * Subject-head decision. Approval moves the paper into the reviewer queue;
- * a veto sends it back to the teacher and clears any teacher finalization.
- * A head may veto SUBMITTED, UNDER_REVIEW or APPROVED versions.
- */
-async function headReviewVersion(versionId, headId, decision, comments, ip) {
-  if (!['APPROVED', 'VETOED'].includes(decision)) throw new ValidationError('Invalid head review decision');
-  if (decision === 'VETOED' && !(comments || '').trim()) {
-    throw new ValidationError('Explain why you are vetoing this paper');
-  }
-  return withTransaction(async (db) => {
-    const lock = await db.query(
-      `SELECT v.*, p.id AS paper_id, p.created_by AS paper_owner,
-              e.course_id, c.department_id
-         FROM paper_versions v
-         JOIN question_papers p ON p.id=v.paper_id
-         JOIN examinations e ON e.id=p.exam_id
-         JOIN courses c ON c.id=e.course_id
-        WHERE v.id=$1 FOR UPDATE`, [versionId]);
-    const version = lock.rows[0];
-    if (!version) throw new NotFoundError('Paper version not found');
-
-    const head = await db.query(
-      `SELECT u.department_id FROM users u JOIN roles r ON r.id=u.role_id
-        WHERE u.id=$1 AND u.is_active AND r.code = 'SUBJECT_HEAD'`, [headId]);
-    if (!head.rows[0]) throw new ForbiddenError('Only the subject head can approve or veto a paper.');
-    if (Number(head.rows[0].department_id) !== Number(version.department_id)) {
-      throw new ForbiddenError('This paper belongs to another department. You can only review papers in your department.');
-    }
-    if (Number(version.paper_owner) === Number(headId)) {
-      throw new ForbiddenError('You cannot review your own paper. Ask another head to review it.');
-    }
-
-    if (decision === 'APPROVED') {
-      if (version.status !== 'SUBMITTED') {
-        throw new ValidationError('Only submitted papers can be approved by the head');
-      }
-    } else if (!['SUBMITTED', 'UNDER_REVIEW', 'APPROVED'].includes(version.status)) {
-      throw new ValidationError('This paper can no longer be vetoed');
-    }
-
-    const nextStatus = decision === 'APPROVED' ? 'UNDER_REVIEW' : 'REJECTED';
-    await db.query(
-      `UPDATE paper_versions
-          SET status=$1,
-              is_finalized = CASE WHEN $1 = 'REJECTED' THEN false ELSE is_finalized END
-        WHERE id=$2`, [nextStatus, versionId]);
-    await db.query(
-      `INSERT INTO paper_head_reviews(version_id, head_id, decision, comments)
-       VALUES ($1,$2,$3,$4)`,
-      [versionId, headId, decision, (comments || '').trim() || null]);
-    await logAudit({ actorId: headId, action: decision === 'APPROVED' ? 'PAPER_HEAD_APPROVED' : 'PAPER_HEAD_VETOED',
-      entityType: 'paper_version', entityId: versionId,
-      metadata: { paperId: version.paper_id, comments: (comments || '').slice(0, 500) }, ip }, db);
-    return { ...version, status: nextStatus };
-  });
-}
-
-async function releaseVersion(versionId, controllerId, note, ip) {
-  return withTransaction(async (db) => {
-    const lock = await db.query(
-      `SELECT v.*, e.status AS exam_status FROM paper_versions v
-         JOIN question_papers p ON p.id=v.paper_id JOIN examinations e ON e.id=p.exam_id
-        WHERE v.id=$1 FOR UPDATE`, [versionId]);
-    const version = lock.rows[0];
-    if (!version) throw new NotFoundError('Paper version not found');
-    if (version.status !== 'APPROVED') throw new ValidationError('Only approved versions can be released');
-    if (!version.is_finalized) {
-      throw new ValidationError('The subject teacher must finalize this paper before it can be released');
-    }
-    if (version.exam_status === 'CLOSED') throw new ValidationError('This examination is closed');
-    await db.query(
-      `INSERT INTO paper_releases(version_id, released_by, note) VALUES ($1,$2,$3)`,
-      [versionId, controllerId, (note || '').trim() || null]);
-    await db.query(`UPDATE paper_versions SET status='RELEASED_FOR_PRINTING' WHERE id=$1`, [versionId]);
-    await logAudit({ actorId: controllerId, action: 'PAPER_RELEASED', entityType: 'paper_version',
-      entityId: versionId, metadata: { paperId: version.paper_id }, ip }, db);
-    return { ...version, status: 'RELEASED_FOR_PRINTING' };
-  });
 }
 
 async function ensureVersionPdf(versionId) {
@@ -576,7 +585,8 @@ async function versionForEvaluation(paperId) {
     `SELECT * FROM paper_versions WHERE paper_id=$1
       ORDER BY CASE status
         WHEN 'RELEASED_FOR_PRINTING' THEN 0 WHEN 'APPROVED' THEN 1
-        WHEN 'SUBMITTED' THEN 2 WHEN 'UNDER_REVIEW' THEN 3 WHEN 'REJECTED' THEN 4 ELSE 5 END,
+        WHEN 'PENDING_DEAN' THEN 2 WHEN 'PENDING_COE' THEN 3 WHEN 'PENDING_HOD' THEN 4
+        WHEN 'UNDER_REVIEW' THEN 5 WHEN 'SUBMITTED' THEN 6 WHEN 'REJECTED' THEN 7 ELSE 8 END,
         version_no DESC LIMIT 1`, [paperId]);
   return rows[0] || null;
 }
@@ -596,11 +606,11 @@ module.exports = {
   removeQuestion,
   submitVersion,
   saveDraft,
-  finalizeVersion,
-  headReviewVersion,
+  STAGES,
+  decideStage,
+  listForStage,
   listForHead,
   reviewVersion,
-  releaseVersion,
   ensureVersionPdf,
   listForReview,
   listReleased,
