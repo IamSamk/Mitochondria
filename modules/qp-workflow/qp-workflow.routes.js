@@ -168,7 +168,7 @@ router.post('/:id/submit', action((req) => qpw.submit(req.session.user, req.para
 router.post('/:id/review', action(
   (req) => qpw.reviewerDecision(req.session.user, req.params.id, req.body.decision, req.body.comments, req.ip),
   (req) => ({
-    APPROVE: 'Approved. The setter can now forward the paper to the HOD.',
+    APPROVE: 'Approved. The paper is now with the HOD.',
     CHANGES: 'Changes requested. Editing has been restored to the setter.',
     REJECT: 'Paper rejected.'
   }[req.body.decision] || 'Saved.')));

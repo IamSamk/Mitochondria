@@ -551,7 +551,7 @@ async function seedQpWorkflow({ log = console.log } = {}) {
   }
   const act = (actor, id, step, data = {}) => post(actor, `/qp/${id}/${step}`, data);
   const submit = (setter, id, title, extra = '') => act(who[setter], id, 'submit', { content: paper(title) + extra, totalMarks: 30, durationMinutes: 90 });
-  const toReviewerApproved = async (id, setter, reviewer, title) => {
+  const toHod = async (id, setter, reviewer, title) => {
     await submit(setter, id, title);
     await act(who[reviewer], id, 'review', { decision: 'APPROVE', comments: 'Well balanced; approved.' });
   };
@@ -574,26 +574,22 @@ async function seedQpWorkflow({ log = console.log } = {}) {
   await submit('faculty4@college.test', resubmitted, 'Trees', '\n(Marks now shown per sub-question.)');
 
   const revApproved = await allocate(hod, 'Data Structures - Internal Assessment 2', 'CS101-IA2', 3, 'faculty1@college.test', 'reviewer@college.test', 'CS101');
-  await toReviewerApproved(revApproved, 'faculty1@college.test', 'reviewer@college.test', 'Linked lists');
+  await toHod(revApproved, 'faculty1@college.test', 'reviewer@college.test', 'Linked lists');
 
   const pendingHod = await allocate(hod, 'Operating Systems - Mid Semester', 'CS201-MSE', 5, 'faculty3@college.test', 'reviewer@college.test', 'CS201');
-  await toReviewerApproved(pendingHod, 'faculty3@college.test', 'reviewer@college.test', 'Scheduling');
-  await act(who['faculty3@college.test'], pendingHod, 'forward');
+  await toHod(pendingHod, 'faculty3@college.test', 'reviewer@college.test', 'Scheduling');
 
   const pendingCoe = await allocate(hod, 'Computer Networks - End Semester Examination', 'CS202-ESE', 5, 'faculty3@college.test', 'faculty2@college.test', 'CS202');
-  await toReviewerApproved(pendingCoe, 'faculty3@college.test', 'faculty2@college.test', 'Routing');
-  await act(who['faculty3@college.test'], pendingCoe, 'forward');
+  await toHod(pendingCoe, 'faculty3@college.test', 'faculty2@college.test', 'Routing');
   await act(hod, pendingCoe, 'hod', { decision: 'APPROVE', comments: 'Covers the syllabus.' });
 
   const pendingDean = await allocate(hod, 'Operating Systems - End Semester Examination', 'CS201-ESE', 5, 'faculty3@college.test', 'faculty4@college.test', 'CS201');
-  await toReviewerApproved(pendingDean, 'faculty3@college.test', 'faculty4@college.test', 'Memory management');
-  await act(hod, pendingDean, 'forward');
+  await toHod(pendingDean, 'faculty3@college.test', 'faculty4@college.test', 'Memory management');
   await act(hod, pendingDean, 'hod', { decision: 'APPROVE' });
   await act(coe, pendingDean, 'coe', { decision: 'APPROVE', comments: 'Verified against the exam schedule.' });
 
   const approved = await allocate(hod, QP_MARKER, 'CS101-ESE', 3, 'faculty1@college.test', 'faculty2@college.test', 'CS101');
-  await toReviewerApproved(approved, 'faculty1@college.test', 'faculty2@college.test', 'Data structures');
-  await act(who['faculty1@college.test'], approved, 'forward');
+  await toHod(approved, 'faculty1@college.test', 'faculty2@college.test', 'Data structures');
   await act(hod, approved, 'hod', { decision: 'APPROVE' });
   await act(coe, approved, 'coe', { decision: 'APPROVE' });
   await act(dean, approved, 'dean', { decision: 'APPROVE', comments: 'Final approval granted.' });
@@ -606,8 +602,7 @@ async function seedQpWorkflow({ log = console.log } = {}) {
   const ece = who['depthead.ece@college.test'];
   await allocate(ece, 'Digital Electronics - Internal Assessment 1', 'EC102-IA1', 3, 'faculty5@college.test', 'reviewer@college.test', 'EC102', -3);
   const ecePending = await allocate(ece, 'Signals and Systems - End Semester Examination', 'EC101-ESE', 3, 'faculty5@college.test', 'faculty2@college.test', 'EC101');
-  await toReviewerApproved(ecePending, 'faculty5@college.test', 'faculty2@college.test', 'Fourier transform');
-  await act(who['faculty5@college.test'], ecePending, 'forward');
+  await toHod(ecePending, 'faculty5@college.test', 'faculty2@college.test', 'Fourier transform');
   await act(ece, ecePending, 'hod', { decision: 'APPROVE' });
 
   const { rows } = await query('SELECT status, count(*)::int AS n FROM qp_allocations GROUP BY status ORDER BY status');

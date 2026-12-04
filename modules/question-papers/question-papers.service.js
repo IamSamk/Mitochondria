@@ -393,10 +393,9 @@ async function notifyStage(version, status, { comments, actorLabel } = {}) {
         body: comments || null, link: `/faculty/papers/${version.paper_id}`
       });
     } else if (status === 'RELEASED_FOR_PRINTING') {
-      await notifications.notify([version.paper_owner, ...(await usersWithRole('PRINTING'))], {
-        type: 'PAPER_RELEASED', title: `Final approval: ${name}`,
-        body: 'The Dean approved the paper. It is released for printing.', link: `/faculty/papers/${version.paper_id}`
-      });
+      const released = { type: 'PAPER_RELEASED', title: `Final approval: ${name}`, body: 'The Dean approved the paper. It is released for printing.' };
+      await notifications.notify([version.paper_owner], { ...released, link: `/faculty/papers/${version.paper_id}` });
+      await notifications.notify(await usersWithRole('PRINTING'), { ...released, link: '/printing/papers' });
     }
   } catch (e) {
     if (process.env.NODE_ENV !== 'test') console.error('Paper notification failed', e);

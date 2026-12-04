@@ -3,7 +3,7 @@
 //   HOD allocates  ->  Setter edits  ->  submit  ->  Reviewer
 //        Reviewer: approve | request changes (comments) | reject (comments)
 //   changes requested -> editing unlocked for the setter -> resubmit -> Reviewer
-//   reviewer approved -> forwarded -> HOD -> COE -> Dean -> APPROVED
+//   reviewer approved -> HOD -> COE -> Dean -> APPROVED (no extra step for the setter)
 //   HOD / COE / Dean may also return a paper for revision; COE and permitted admins hold veto.
 //
 // Every transition writes a qp_actions row (approval/rejection record) and every submission
@@ -389,7 +389,8 @@ async function reviewerDecision(user, id, decision, comments, ip) {
   const text = String(comments || '').trim();
   if (!['APPROVE', 'CHANGES', 'REJECT'].includes(decision)) throw new ValidationError('Choose approve, request changes or reject');
   if (decision !== 'APPROVE' && !text) throw new ValidationError('Comments are required to request changes or reject a paper');
-  const to = { APPROVE: 'REVIEWER_APPROVED', CHANGES: 'REVISION_REQUIRED', REJECT: 'REJECTED' }[decision];
+  // Reviewer approval goes straight to the HOD; the setter only acts again after a return or rejection.
+  const to = { APPROVE: 'PENDING_HOD_APPROVAL', CHANGES: 'REVISION_REQUIRED', REJECT: 'REJECTED' }[decision];
   const action = { APPROVE: 'APPROVED', CHANGES: 'CHANGES_REQUESTED', REJECT: 'REJECTED' }[decision];
   const qp = await withTransaction(async (db) => {
     const row = await lockAllocation(db, id);
@@ -408,17 +409,20 @@ async function reviewerDecision(user, id, decision, comments, ip) {
     REJECT: `Rejected by reviewer: ${qp.qp_uid}`
   };
   const bodies = {
-    APPROVE: `"${qp.title}" was approved by the reviewer. Forward it to the HOD to continue to the COE.`,
+    APPROVE: `"${qp.title}" was approved by the reviewer and is now with the HOD.`,
     CHANGES: `The reviewer requested changes: ${text}. Editing is unlocked — revise and resubmit.`,
     REJECT: `The reviewer rejected "${qp.title}": ${text}`
   };
   await send([qp.setter_id], `QP_REVIEW_${decision}`, titles[decision], bodies[decision], qp);
-  if (decision !== 'CHANGES') {
-    await send(await usersWithRole('DEPARTMENT_HEAD', qp.department_id), `QP_REVIEW_${decision}`, titles[decision],
-      decision === 'APPROVE' ? `"${qp.title}" passed review.` : bodies.REJECT, qp);
+  if (decision === 'APPROVE') {
+    await send(await usersWithRole('DEPARTMENT_HEAD', qp.department_id), 'QP_PENDING_HOD',
+      `Pending HOD approval: ${qp.qp_uid}`, `"${qp.title}" passed review and needs your approval.`, qp);
+  } else if (decision === 'REJECT') {
+    await send(await usersWithRole('DEPARTMENT_HEAD', qp.department_id), 'QP_REVIEW_REJECT', titles.REJECT, bodies.REJECT, qp);
   }
 }
 
+/** Legacy: papers approved by the reviewer before approval went straight to the HOD. */
 async function forward(user, id, ip) {
   const qp = await withTransaction(async (db) => {
     const row = await lockAllocation(db, id);
